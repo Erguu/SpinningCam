@@ -1724,23 +1724,34 @@ class ProgramTab:
     def toggle_op_enabled(self):
         """Passivate/reactivate the selected op without deleting it. Disabled
         ops are skipped by calculate_paths and generate_gcode (op.get("enabled"))
-        so alternatives can be kept side by side and compared."""
+        so alternatives can be kept side by side and compared.
+
+        Acts on EVERY selected op (it used to read only the first one, so a
+        multi-selection turned a single op on/off). All of them end up in the
+        same state: if any is on, all go off; if all are off, all go on — for
+        one op that is the plain flip it always was. One undo step."""
         sel = self.tree_ops.selection()
-        if not sel:
-            return
-        try:
-            idx = int(sel[0])
-            op = self.app.params["operations"][idx]
-        except (ValueError, IndexError):
+        ops = self.app.params.get("operations", [])
+        idxs = []
+        for item in sel:
+            try:
+                i = int(item)
+            except ValueError:
+                continue
+            if 0 <= i < len(ops):
+                idxs.append(i)
+        if not idxs:
             return
         self._push_undo(t("btn_toggle_op"))
-        op["enabled"] = not op.get("enabled", True)
+        new_state = not any(ops[i].get("enabled", True) for i in idxs)
+        for i in idxs:
+            ops[i]["enabled"] = new_state
         self.refresh_ops_tree()
         # refresh_ops_tree updates rows in place (op count unchanged), so the
         # selection is preserved — only re-select if it was somehow lost, to
         # avoid re-firing on_op_select (a full property-editor rebuild) for nothing.
-        if self.tree_ops.selection() != (str(idx),):
-            self.tree_ops.selection_set(str(idx))
+        if set(self.tree_ops.selection()) != set(sel):
+            self.tree_ops.selection_set(sel)
         self._schedule_auto_calc()
 
     def _on_tree_double_click(self, event):

@@ -17,6 +17,40 @@ characters (▸ ▦ ☑ are fine) — Tk 8.6 mishandles emoji such as 📍.
 """
 
 CHANGELOG = {
+    "1.038": [
+        ("SCL Inspector shows exactly what the export writes",
+         "With pass markers on, the inspector used to thin the passes less than "
+         "the export really did, so the drawing looked finer than the file. Now "
+         "the tolerance, line count and every line are the same as the exported "
+         "file. With PLC mode off it only shows a note, because then the file "
+         "keeps every point. It also follows the program by itself while open.",
+         "Tools ▸ SCL Inspector"),
+        ("See every move, not only the passes",
+         "Rapids to the pass start, retracts, mandrel-end links, tool change and "
+         "program end, and Point ops are drawn too. Each kind has its own "
+         "checkbox. Mouse wheel zooms, dragging moves the view, a double-click "
+         "zooms to a pass, and the ☑ column in the table hides single passes.",
+         "Tools ▸ SCL Inspector"),
+        ("Feed colours and full stops",
+         "\"Colour by feed\" colours each line by its planned speed (slow = red, "
+         "fast = cyan). \"Full stops\" marks every point where the machine stands "
+         "still. Both have their own checkbox and are off to start with.",
+         "Tools ▸ SCL Inspector ▸ Colour by feed / Full stops"),
+        ("Find a line number from the machine screen",
+         "Point at a dot to see its recipe line, command and feed. Type a line "
+         "number in \"Go to line\" to jump straight to it.",
+         "Tools ▸ SCL Inspector ▸ Go to line"),
+        ("Open and compare .scl files",
+         "Open a file that went to the machine instead of the current program, "
+         "and lay a second file over it in light grey. Both files follow the same "
+         "checkboxes and hidden passes.",
+         "Tools ▸ SCL Inspector ▸ Open .scl file… / Compare with .scl…"),
+        ("On/Off works on all selected operations",
+         "With several operations selected, On/Off used to switch only one of "
+         "them. Now it switches them all: if any is on, all go off; if all are "
+         "off, all go on.",
+         "Program List ▸ select several ▸ right-click ▸ On/Off"),
+    ],
     "1.037": [
         ("Fixed: passes disappeared and the STEP was asked for every start",
          "On a machine with the roller on the minus-X side, a Linear (full) "

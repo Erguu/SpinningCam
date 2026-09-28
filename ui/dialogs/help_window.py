@@ -1079,7 +1079,9 @@ it and press On/Off, or simply double-click the row. Disabled
 operations show "—" in the On column and appear gray; they are
 skipped by Calculate and never reach the G-code. Use this to keep
 several alternative strategies in the list and compare them by
-switching which ones are active.
+switching which ones are active. With several rows selected
+(Ctrl/Shift-click), On/Off switches ALL of them: if any is on, all
+go off; if all are off, all go on.
 
 "Copy" duplicates the targeted operations (the ☑ ticks if any are
 set, otherwise the selected rows — same rule as Batch) and inserts
@@ -2144,7 +2146,9 @@ düğmesine basın veya satıra çift tıklayın. Kapalı operasyonlar
 Aktif sütununda "—" gösterir ve gri görünür; Hesapla bunları
 atlar, G-code'a asla girmezler. Birden fazla alternatif stratejiyi
 listede tutup hangilerinin aktif olduğunu değiştirerek
-karşılaştırmak için kullanın.
+karşılaştırmak için kullanın. Birden fazla satır seçiliyken
+(Ctrl/Shift-tık) Aç/Kapat HEPSİNİ değiştirir: biri bile açıksa
+hepsi kapanır; hepsi kapalıysa hepsi açılır.
 
 "Kopyala" hedef operasyonları çoğaltır (☑ işaretleri varsa onlar,
 yoksa seçili satırlar — Toplu ile aynı kural) ve kopyaları son
@@ -3391,6 +3395,33 @@ SCL (.scl)       Siemens TIA Portal format. Use when the machine
                  into the part. You are told which passes kept
                  their points. Typical: 4-8.
 
+                 Tools > SCL Inspector shows this thinned route
+                 over the full one, plus every move between the
+                 passes, read from the recipe itself: rapids to
+                 the pass start, retracts, mandrel-end links,
+                 tool change / program end and Point ops. Each
+                 kind has its own checkbox. Mouse wheel zooms,
+                 dragging moves the view, a click on a line picks
+                 its pass, a double-click zooms to it, and the ☑
+                 column hides or shows single passes. It follows
+                 the program while open (no need to press
+                 Refresh), and shows only a note when PLC mode is
+                 off, because then the SCL file keeps every point.
+                 Its tolerance, line count, line numbers and feeds
+                 are exactly the export's (pass markers and
+                 continuous planning included). "Colour by feed"
+                 colours each line by its planned speed (slow =
+                 red, fast = cyan) and "Full stops" marks every
+                 point where the machine stands still; each has
+                 its own checkbox. Hovering a point shows its
+                 recipe line (e.g. line 147 = Lines2[47]), CMD
+                 and F; "Go to line" jumps to a number read off
+                 the HMI. "Open .scl file..." shows a file that
+                 went to the machine instead of this program, and
+                 "Compare with .scl..." lays a second file over it
+                 in light grey (its own checkbox too). Files are
+                 drawn with this program's machine settings.
+
                  The generated block is a LOAD-MEMORY recipe DB
                  (standard access, UNLINKED) matching the PLC's
                  DB_RecipeProgram1..10 layout. It cannot be
@@ -3962,6 +3993,34 @@ SCL (.scl)        Siemens TIA Portal formatı. Makine bir Siemens S7
                   bir kiriş köşeyi kesip parçaya dalabilir. Hangi
                   pasların noktalarını koruduğu size bildirilir.
                   Tipik: 4-8.
+
+                  Araçlar > SCL İnceleyici bu seyreltilmiş yolu tam
+                  yolun üstünde gösterir; paslar arasındaki her
+                  hareketi de reçetenin kendisinden okuyarak çizer:
+                  pas başına hızlı gidiş, geri çekilme, mandrel ucu
+                  bağlantısı, takım değişimi / program sonu ve Nokta
+                  op'ları. Her türün kendi onay kutusu var. Tekerlek
+                  yakınlaştırır, sürüklemek kaydırır, çizgiye tıklamak
+                  pasını seçer, çift tıklamak o pasa yakınlaşır;
+                  tablodaki ☑ sütunu tek tek pasları gizler/gösterir.
+                  Açıkken programı takip eder (Yenile'ye basmak
+                  gerekmez). PLC modu kapalıyken sadece bir not
+                  gösterir, çünkü o zaman SCL dosyası tüm noktaları
+                  taşır. Tolerans, satır sayısı, satır numaraları ve
+                  ilerlemeler dışa aktarımınkiyle BİREBİR aynıdır
+                  (pas işaretçileri ve sürekli hareket planı dahil).
+                  "İlerlemeye göre renk" her çizgiyi planlanan hızına
+                  göre boyar (yavaş = kırmızı, hızlı = camgöbeği);
+                  "Tam duruşlar" makinenin durduğu her noktayı
+                  işaretler; ikisinin de kendi onay kutusu var. Bir
+                  noktanın üstüne gelince reçete satırı (ör. satır
+                  147 = Lines2[47]), CMD ve F görünür; "Satıra git"
+                  HMI'dan okunan numaraya atlar. ".scl dosyası aç..."
+                  bu program yerine makineye giden bir dosyayı
+                  gösterir; ".scl ile karşılaştır..." ikinci bir
+                  dosyayı açık gri olarak üstüne koyar (onun da kendi
+                  onay kutusu var). Dosyalar bu programın makine
+                  ayarlarıyla çizilir.
 
                   Üretilen blok YÜK-BELLEĞİ (load memory) reçete
                   DB'sidir (standart erişim, UNLINKED) — PLC'deki

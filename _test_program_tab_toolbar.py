@@ -44,6 +44,29 @@ tab.toggle_op_enabled()
 assert app.params["operations"][0]["enabled"] is True, "re-toggle did not reactivate"
 print("On/Off toggle + tree marks OK")
 
+# On/Off acts on EVERY selected op, not just the first (field report 2026-09-29).
+tab.tree_ops.selection_set(("0", "1"))
+tab.toggle_op_enabled()
+assert [o["enabled"] for o in app.params["operations"]] == [False, False], \
+    "multi-select On/Off must switch every selected op off"
+assert set(tab.tree_ops.selection()) == {"0", "1"}, "multi-selection must survive the toggle"
+tab.toggle_op_enabled()
+assert [o["enabled"] for o in app.params["operations"]] == [True, True], \
+    "all selected off -> all selected back on"
+# Mixed: one on, one off -> any on means all go off (same end state for all).
+app.params["operations"][1]["enabled"] = False
+_depth = len(tab._op_undo._undo)
+tab.toggle_op_enabled()
+assert [o["enabled"] for o in app.params["operations"]] == [False, False], \
+    "mixed selection must end in one state (all off)"
+assert len(tab._op_undo._undo) == _depth + 1, "a multi-toggle is ONE undo step"
+assert [o["enabled"] for o in tab._op_undo._undo[-1][1]] == [True, False], \
+    "that undo step holds the state from before the toggle"
+app.params["operations"][1]["enabled"] = True
+tab.refresh_ops_tree()
+tab.tree_ops.selection_set("0")
+print("Multi-select On/Off OK")
+
 # +Add dropdown exists with the adapter's op types as menu entries
 menubuttons = [w for w in tab.frame.winfo_children()[1].winfo_children()
                if isinstance(w, ttk.Menubutton)]

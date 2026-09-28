@@ -5,6 +5,47 @@ Sorun çıkarsa buraya bak — hangi satır değişti, neden, ne bekleniyor.
 
 ---
 
+> **v1.038 = aşağıdaki 2026-09-28/29 girdisi** (SCL İnceleyici + çoklu seçimde Aç/Kapat).
+> Operatöre görünen kısmı `changelog.py`'deki `"1.038"` girdisi. Branch
+> `feature/mandrel-end-link`, master'a MERGE YOK, EXE YOK.
+
+## 2026-09-28/29 — SCL İnceleyici dışa aktarımla BİREBİR + çoklu seçimde Aç/Kapat
+
+**Saha raporu (280926.ssp, Meksika):** "ilk 10 pas tek başına iyi, hepsi açıkken
+aynı 10 pas bozuluyor; İnceleyici'de görünmüyor."
+
+**Bulgular:** (1) auto-tune tek satır bütçesini TÜM paslara yayar → 10 op'ta
+tolerans 0.001, 62 op'ta 1.497 mm; ilk 10 pas gerçekten kabalaşıyor ve yavaşlıyor
+(Op1: 900 → 395 mm/dk). (2) İnceleyici auto-tune'u pas işaretçilerini SAYMADAN
+koşuyordu → 0.63 gösteriyordu, dosya 1.50. (3) Operatörün üç SCL'inde (1: tümü +
+işaretçi, 2: tümü, 3: ilk 10) ilk 10 pasın başlangıç/bitiş/G0 satırları AYNI;
+fazladan retract YOK → "erken kesme + X hareketi" dosyada değil.
+
+**Değişiklikler — `ui/dialogs/scl_inspector.py`:**
+- İnceleyici reçeteyi export'un KENDİ adımlarıyla kurar (işaretçi + sürekli plan).
+  280926: `DB_RecipeProgram1.scl` ve `2.scl` ile 500/500 satır aynı.
+- PLC modu kapalı → sadece not (`reason=plc_off`). Açıkken 1 sn'de bir izler.
+- Her hareket (`gcode_motion_kinds` = etiketlerden kesin; `.scl` için
+  `heuristic_kinds`), katman onay kutuları, zoom/kaydır, ☑ ile pas gizleme,
+  ilerleme rengi + tam duruş (`stops_after` = PLC harmanlama kuralı), satır no /
+  Satıra git, `.scl` aç / karşılaştır (iki dosya aynı görünürlük ayarlarını paylaşır).
+- `machine_transform` = `generate_gcode` post-işlemcisinin aynası (test round-trip).
+
+**`ui/tabs/program_tab.py` `toggle_op_enabled`:** sadece `sel[0]`'ı değiştiriyordu →
+artık tüm seçim; biri açıksa hepsi kapanır, hepsi kapalıysa hepsi açılır; tek undo.
+
+**Açık yan bulgu:** SCL başlığındaki "Machine Origin" `origin_use_home`'u yok sayar
+(280926'da 0,0 yazıyor, gerçek −394/−174) — sadece yorum, düzeltilmedi.
+
+**Doğrulama:** `_test_scl_inspector.py`, `_test_program_tab_toolbar.py`,
+`_test_i18n_complete.py`, scl/export/decimation/continuous grupları geçti.
+Tam süit / golden KOŞULMADI.
+
+**Geri alma:** `scl_inspector.py`'yi a186d1f sürümüne döndür; `toggle_op_enabled`
+içinde döngü yerine `sel[0]`.
+
+---
+
 > **v1.037 = 1.036'dan sonraki commit'ler (f6ddc77 … 7912ec6: Stop short, Start
 > from last + otomatik kaydırma, back pass'te Exit Max Points, takım değişimi
 > rapid'leri asla atılmaz) + 2026-09-24 saha düzeltmesi.** Operatöre görünen kısmı
