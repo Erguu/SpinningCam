@@ -17,6 +17,25 @@ characters (▸ ▦ ☑ are fine) — Tk 8.6 mishandles emoji such as 📍.
 """
 
 CHANGELOG = {
+    "1.039": [
+        ("Fixed: the program crashed on start with reverse passes",
+         "When a reverse pass was switched on and its passes were higher than "
+         "the default mandrel (before the STEP file is loaded), the program "
+         "closed with an error before its window appeared. It now starts "
+         "normally.",
+         "Nothing to switch on"),
+        ("If the program cannot start, it offers to repair itself",
+         "Instead of closing, it looks for the cause in its settings and asks, "
+         "for example: \"The likely cause is these operations - switch them "
+         "off?\" Nothing is deleted. If that is not enough it offers to reset "
+         "the settings, keeping your operations (switched off). Your old "
+         "settings are always saved first.",
+         "Happens by itself when the program fails to start"),
+        ("Put my old settings back",
+         "Restores the settings saved before a repair. The program closes; open "
+         "it again to use them.",
+         "Help ▸ Put my old settings back…"),
+    ],
     "1.038": [
         ("SCL Inspector shows exactly what the export writes",
          "With pass markers on, the inspector used to thin the passes less than "

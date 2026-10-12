@@ -283,6 +283,8 @@ class SpinningCamWindow(tk.Tk):
         # they look at that point (same reasoning as the recipe check above).
         help_menu.add_command(label=t("menu_send_report"),
                               command=self.open_send_report)
+        help_menu.add_command(label=t("menu_restore_settings"),
+                              command=self.restore_settings_backup)
         help_menu.add_separator()
         help_menu.add_command(label=t("menu_about"), command=lambda: messagebox.showinfo(
             t("menu_about"), t("about_text").format(v=APP_VERSION)))
@@ -1219,12 +1221,36 @@ class SpinningCamWindow(tk.Tk):
     def exit_btn(self):
         self.on_close()
 
+    def restore_settings_backup(self):
+        """Help > Put my old settings back: undo a startup repair
+        (startup_repair.py) by copying a settings_backup_*.json over
+        settings.json, then close WITHOUT saving so the copy survives."""
+        import startup_repair
+        base = self.app.get_base_path()
+        if not startup_repair.list_backups(base):
+            messagebox.showinfo(t("menu_restore_settings"), t("restore_none"), parent=self)
+            return
+        path = filedialog.askopenfilename(
+            parent=self, title=t("restore_pick"), initialdir=base,
+            filetypes=[("settings", f"{startup_repair.BACKUP_PREFIX}*.json")])
+        if not path:
+            return
+        if not messagebox.askyesno(t("menu_restore_settings"),
+                                   t("restore_confirm").format(name=os.path.basename(path)),
+                                   parent=self):
+            return
+        startup_repair.restore_backup(base, path)
+        self._settings_restored = True
+        self.on_close()
+
     def on_close(self):
         if hasattr(self, 'ui_machine'):
             self.ui_machine.sync_params()
         if hasattr(self, 'ui_program'):
             self.ui_program._flush_entries()
-        self.app.save_settings_json()
+        # A restored backup must not be overwritten by this session's state.
+        if not getattr(self, "_settings_restored", False):
+            self.app.save_settings_json()
         try: self.app.plotter.close()
         except: pass
         self.destroy()

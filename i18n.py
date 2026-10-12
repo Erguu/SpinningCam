@@ -2366,6 +2366,26 @@ STRINGS = {
     "rep_save_failed":      {"EN": "The report could not be written:\n{err}",
                              "TR": "Rapor yazılamadı:\n{err}",     "ES": "No se pudo escribir el informe:\n{err}"},
 
+    # ── Startup repair (startup_repair.py) ───────────────────────────────
+    "repair_title":         {"EN": "The program could not start",   "TR": "Program açılamadı",          "ES": "El programa no pudo iniciar"},
+    "repair_ops":           {"EN": "The program crashed while starting.\n\nThe likely cause is these operations:\n{ops}\n\nSwitch them off and start again?\nNothing is deleted - you can switch them back on later.\n\nYour old settings are saved as {backup}.",
+                             "TR": "Program açılırken çöktü.\n\nBüyük ihtimalle sebep şu operasyonlar:\n{ops}\n\nBunlar kapatılıp program yeniden başlatılsın mı?\nHiçbir şey silinmez - sonra tekrar açabilirsiniz.\n\nEski ayarlarınız {backup} olarak kaydedildi.",
+                             "ES": "El programa falló al iniciar.\n\nLa causa probable son estas operaciones:\n{ops}\n\n¿Desactivarlas e iniciar de nuevo?\nNo se borra nada - puede activarlas de nuevo después.\n\nSu configuración anterior se guardó como {backup}."},
+    "repair_reset":         {"EN": "The program crashed while starting.\n\nReset the settings to factory and start again?\nYour operations are KEPT, but switched off. Machine settings are not touched.\n\nYour old settings are saved as {backup}.\nHelp > Put my old settings back... undoes this.",
+                             "TR": "Program açılırken çöktü.\n\nAyarlar fabrika ayarlarına döndürülüp program yeniden başlatılsın mı?\nOperasyonlarınız KORUNUR ama kapalı olur. Makine ayarlarına dokunulmaz.\n\nEski ayarlarınız {backup} olarak kaydedildi.\nYardım > Eski ayarlarımı geri getir... bunu geri alır.",
+                             "ES": "El programa falló al iniciar.\n\n¿Restablecer la configuración de fábrica e iniciar de nuevo?\nSus operaciones se CONSERVAN, pero desactivadas. La configuración de la máquina no se toca.\n\nSu configuración anterior se guardó como {backup}.\nAyuda > Restaurar mi configuración anterior... lo deshace."},
+    "repair_failed":        {"EN": "The program could not be repaired. Your settings are back as they were.\n\nPlease send settings.json and this message to the developers.\n\n{err}",
+                             "TR": "Program onarılamadı. Ayarlarınız eski hâline getirildi.\n\nLütfen settings.json dosyasını ve bu mesajı geliştiricilere gönderin.\n\n{err}",
+                             "ES": "No se pudo reparar el programa. Su configuración volvió a como estaba.\n\nEnvíe settings.json y este mensaje al equipo de desarrollo.\n\n{err}"},
+    "menu_restore_settings": {"EN": "Put my old settings back…",    "TR": "Eski ayarlarımı geri getir…", "ES": "Restaurar mi configuración anterior…"},
+    "restore_none":         {"EN": "There are no saved settings to put back.\n\nA copy is saved only when the program repairs itself after a crash.",
+                             "TR": "Geri getirilecek kayıtlı ayar yok.\n\nKopya yalnızca program bir çökmeden sonra kendini onardığında kaydedilir.",
+                             "ES": "No hay configuración guardada para restaurar.\n\nSolo se guarda una copia cuando el programa se repara tras un fallo."},
+    "restore_pick":         {"EN": "Choose the settings to put back",  "TR": "Geri getirilecek ayarları seçin", "ES": "Elija la configuración a restaurar"},
+    "restore_confirm":      {"EN": "Put back the settings from {name}?\n\nThe program will close. Open it again to use them.",
+                             "TR": "{name} içindeki ayarlar geri getirilsin mi?\n\nProgram kapanacak. Kullanmak için yeniden açın.",
+                             "ES": "¿Restaurar la configuración de {name}?\n\nEl programa se cerrará. Ábralo de nuevo para usarla."},
+
     # ── Language names ────────────────────────────────────────────────────
     "lang_en":              {"EN": "English",                       "TR": "İngilizce",                  "ES": "Inglés"},
     "lang_tr":              {"EN": "Turkish",                       "TR": "Türkçe",                     "ES": "Turco"},

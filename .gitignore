@@ -56,6 +56,8 @@ ops_library.json
 # `git pull` collide with each user's local changes. Untracked: the app rebuilds
 # it from code defaults (main.py load_settings) when it is absent.
 settings.json
+# Copies made by startup_repair.py before it changes settings.json.
+settings_backup_*.json
 
 # Runtime-owned DATA (Phase 2 pull fix): the app rewrites these on tool edits /
 # calibration, so tracking them collides on `git pull`. The LIVE files are ignored;

@@ -5,6 +5,47 @@ Sorun çıkarsa buraya bak — hangi satır değişti, neden, ne bekleniyor.
 
 ---
 
+> **v1.039 = aşağıdaki 2026-10-12 girdisi** (başlangıç çökmesi + kendini onarma).
+> Operatöre görünen kısmı `changelog.py`'deki `"1.039"` girdisi. Branch
+> `feature/mandrel-end-link`, MERGE YOK, EXE YOK.
+
+## 2026-10-12 — Başlangıçta çökme (ters pas) + başlangıç onarımı
+
+**Saha raporu:** operatörün `settings.json`'u ile program penceresi açılmadan
+`IndexError: list index out of range` (`path_generator.py` `projections[-1]`).
+
+**Kök neden:** `_create_and_store_pass` projeksiyon çizgisi BOŞ kalınca
+`p_list`'e hiçbir şey eklemiyordu ama yolu ekliyordu → `projections` ile
+`toolpaths` hizası kayıyordu. Başlangıçta STEP yüklü değil, varsayılan mandrel
+Z aralığı 0..100; operatörün pasları Z 127–189 → bütün projeksiyonlar filtrelendi.
+İlk ters pas `projections[-1]`'e baktı → çökme. Çökmeyen durumda da sonraki
+her pas komşusunun projeksiyon/sapma verisiyle eşleşiyordu (sadece görüntü;
+takım yolu/dosya etkilenmez).
+
+**Düzeltme:** `path_generator.py` — her pasa HER ZAMAN bir projeksiyon girdisi
+(boşsa `np.array([])`; aşağı akış v1.037'den beri boşu kaldırıyor).
+Test: `test_projection_parallel.py` (düzeltmesiz saha hatasıyla düşer).
+
+**Başlangıç onarımı (yeni):** `startup_repair.py` + `main_tk.py` döngüsü.
+Pencere kurulamazsa: yedek (`settings_backup_<tarih>_<saat>.json`) → başlangıç
+hesabı (`probe`) kopyalar üzerinde tekrarlanır → açık op'lar tek tek geri
+açılır, çökmeyi geri getiren kapalı kalır → operatöre sorulur. Yetmezse:
+fabrika ayarı, op'lar KORUNUR (kapalı) + dil + `_` lisans alanları. O da
+yetmezse orijinal geri konur, asıl hata gösterilir. Her adım bir kez → sonsuz
+döngü yok. Yardım ▸ "Eski ayarlarımı geri getir…" yedeği geri koyar ve
+kaydetmeden kapatır (`_settings_restored`). i18n EN/TR/ES, yardım penceresi
+EN/TR, `packaging_manifest` CRITICAL_MODULES, `.gitignore`.
+
+**Saha doğrulaması:** düzeltme geçici geri alınınca operatörün dosyasında
+onarım 0.2 sn'de 48/50/52 (üç ters pas) buldu; kapatılınca hesap geçti.
+Test: `test_startup_repair.py`. **GUI'de diyalog akışı elle denenmedi.**
+Probe yalnızca yol hesabını kapsar; başka yerde çökme → doğrudan sıfırlama adımı.
+
+**Geri alma:** `main_tk.py` döngüsü kaldırılırsa eski davranış; `startup_repair.py`
+başka yerden çağrılmıyor (Yardım menüsü hariç).
+
+---
+
 > **v1.038 = aşağıdaki 2026-09-28/29 girdisi** (SCL İnceleyici + çoklu seçimde Aç/Kapat).
 > Operatöre görünen kısmı `changelog.py`'deki `"1.038"` girdisi. Branch
 > `feature/mandrel-end-link`, master'a MERGE YOK, EXE YOK.

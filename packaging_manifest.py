@@ -96,6 +96,7 @@ CRITICAL_MODULES = [
     "ui.dialogs.project_params_diff", # machine settings inside a .ssp, lazily imported
     "report_bundle",                  # troubleshooting bundle model, lazily imported
     "ui.dialogs.send_report",         # "Send Report to Devs" UI, lazily imported
+    "startup_repair",                 # repairs settings.json after a startup crash, lazily imported
 ]
 
 

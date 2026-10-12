@@ -18,5 +18,18 @@ if __name__ == "__main__":
         from packaging_manifest import run_selfcheck
         sys.exit(run_selfcheck())
 
-    app = SpinningCamWindow()
+    # A startup crash is almost always something in settings.json the operator
+    # cannot see or edit. Offer to fix it and try again (startup_repair.py);
+    # each repair step is offered once, then the original error is raised.
+    while True:
+        try:
+            app = SpinningCamWindow()
+            break
+        except Exception:
+            import traceback
+            import startup_repair
+            from main import SpinningApp
+            err = traceback.format_exc()
+            if not startup_repair.offer_repair(SpinningApp.get_base_path(None), err):
+                raise
     app.mainloop()

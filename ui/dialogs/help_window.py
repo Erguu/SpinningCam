@@ -4090,6 +4090,25 @@ PDF raporu        Operasyon listesi, paso özeti ve takım yollarının
 
     "trouble": {
         "EN": """\
+IF THE PROGRAM DOES NOT START
+════════════════════════════════════════════════════════════════
+When the program crashes while opening, it does not just close.
+It looks for the cause in its settings and asks you, for example:
+"The likely cause is these operations ... Switch them off?"
+
+  Yes   the operations are switched off (nothing is deleted)
+        and the program starts. Switch them back on yourself.
+  No    nothing is changed.
+
+If that is not enough it offers to reset the settings. Your
+operations are KEPT (switched off); machine settings are not
+touched.
+
+Before any change your old settings are saved as
+settings_backup_<date>_<time>.json next to the program.
+Help ▸ Put my old settings back… restores one of them and closes
+the program; open it again to use them.
+
 SENDING A REPORT TO THE DEVELOPERS
 ════════════════════════════════════════════════════════════════
 Help ▸ Send Report to Devs… collects everything needed to
@@ -4278,6 +4297,24 @@ and this warning does not appear. The popup is shown once per
 recipe; the same details are always written to the log.
 """,
         "TR": """\
+PROGRAM AÇILMIYORSA
+════════════════════════════════════════════════════════════════
+Program açılırken çökerse hemen kapanmaz. Sebebi ayarlarında
+arar ve size sorar, örneğin:
+"Büyük ihtimalle sebep şu operasyonlar ... Kapatılsın mı?"
+
+  Evet   operasyonlar kapatılır (hiçbir şey silinmez) ve program
+         açılır. Sonra kendiniz tekrar açabilirsiniz.
+  Hayır  hiçbir şey değişmez.
+
+Bu yetmezse ayarları sıfırlamayı önerir. Operasyonlarınız
+KORUNUR (kapalı olarak); makine ayarlarına dokunulmaz.
+
+Her değişiklikten önce eski ayarlarınız programın yanına
+settings_backup_<tarih>_<saat>.json olarak kaydedilir.
+Yardım ▸ Eski ayarlarımı geri getir… bunlardan birini geri
+getirir ve programı kapatır; kullanmak için yeniden açın.
+
 GELİŞTİRİCİLERE RAPOR GÖNDERME
 ════════════════════════════════════════════════════════════════
 Yardım ▸ Geliştiricilere Rapor Gönder… sorununuzu yeniden

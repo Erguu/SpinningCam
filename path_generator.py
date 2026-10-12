@@ -3884,7 +3884,13 @@ class PathGenerator:
             _min_z = mandrel_mgr.props.get("min_z", 0.0) - float(_op.get("proj_extend_bottom", 0.0))
             _max_z = mandrel_mgr.props.get("top_z", 100.0) + float(_op.get("proj_extend_top", 0.0))
             proj_line = [p for p in proj_line if _min_z <= p[2] <= _max_z]
-            if proj_line: p_list.append(np.array(proj_line))
+            # ALWAYS one entry per pass, empty or not: projections must stay
+            # index-parallel with toolpaths. Skipping the empty one shifted every
+            # later pass onto its neighbour's projection, and a reverse pass whose
+            # line fell wholly outside the mandrel's Z range (e.g. at startup,
+            # before the STEP is loaded: default range 0..100) crashed the whole
+            # calculation on projections[-1] (field report 2026-10-12).
+            p_list.append(np.array(proj_line) if proj_line else np.array([]))
 
     def _compute_proj_and_devs(self, path, mandrel_mgr, center_x, shell_offset, blank_thick, r_tool, op=None):
         """Compute projection line and deviation array from the actual path points.
