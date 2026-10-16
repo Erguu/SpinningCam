@@ -285,6 +285,27 @@ tab.undo_op_action()
 tab.refresh_ops_tree()
 check(pl.is_locked(params["operations"][R]), "§10 undo brings the lock back")
 
+# §11 rows moved while "Locking…" runs: the lock lands on the row it was
+# taken from (check-up 2026-10-16: it was written back by row NUMBER).
+ops = params["operations"]
+R3 = next(i for i in ON if i not in (R,) and ops[i].get("type") == "roughing"
+          and not pl.is_locked(ops[i]))
+target_row = ops[R3]
+if tab._auto_calc_debounce_id is not None:      # §10's undo left a calc pending
+    tab.frame.after_cancel(tab._auto_calc_debounce_id)
+    tab._auto_calc_debounce_id = None
+tab.toggle_lock([R3])
+check(tab._locking, "§11 lock running in the background")
+neighbour = ops[R3 - 1]                     # slides into number R3 below
+neighbour_lock = neighbour.get(pl.LOCK_KEY)
+ops.insert(0, {"type": "point", "enabled": False, "name": "inserted while locking"})
+lock([])
+check(pl.is_locked(target_row), "§11 the row that was clicked got the lock")
+check(ops[R3] is neighbour and neighbour.get(pl.LOCK_KEY) is neighbour_lock,
+      "§11 the row now sitting at that NUMBER was not touched")
+ops.pop(0)
+pl.unlock_ops(ops, [ops.index(target_row)])
+
 root.destroy()
 print("\n%s - %d failure(s)" % ("OK" if not fails else "FAILED", fails))
 sys.exit(1 if fails else 0)

@@ -781,11 +781,55 @@ nokta İCAT ederse) kontrol sahte ⚠ verir → `_test_pass_lock.py` §3 düşer
   durumu GERİ OKUMAZ — `recipe_paths` yolları kendisi hesaplar).
 - 🔒 emoji'si Windows Tk'de soluk/küçük çiziliyor, renkli satırda kayboluyor →
   `LOCK_GLYPH = "⚿"` (U+26BF, ekran görüntüsüyle doğrulandı).
+- Arka plan kilidi satırları NESNEYLE eşler ve işçi tıklama anındaki satır
+  listesinin KOPYASINI okur — "Kilitleniyor…" sürerken satır taşınabilir/silinebilir
+  (check-up 2026-10-16: numarayla yazılıyordu, yanlış satıra düşerdi; GUI test §11).
 - Kilitli satırda Pas Tablosu SADECE GÖRÜNTÜLEME açılır (`PassTableDialog._locked`:
   #106 pin taşıması YOK, Uygula/Pin kaldır/kuyruk/kırılma kapalı).
 - Kilitli satırın editöründe saver'lar SİLİNİR (`_active_entry_savers = []`) —
   yoksa focus-out/flush donmuş satıra yazar ve satır anında ⚠ olur.
 Test: `_test_pass_lock.py` (26, motor), `_test_pass_lock_gui.py` (liste; pas tablosu KÜÇÜK programla — 80 satırlı fixture + MagicMock ui_root Tk'yi sonsuz döngüye sokar, test artefaktı).
+
+### 23e. Toplu = HER alan + Hızlı toplu ("Seçili hepsini değiştir") — 2026-10-16
+
+| Ne | Dosya | Fonksiyon |
+|----|-------|-----------|
+| Alan türü (sayı / aç-kapat / seçim), seçim listeleri, sun/ata/fark kuralları | `batch_fields.py` (saf) | `kind`, `choice_values`, `options`, `compute_set`, `snapshot`, `diff`, `apply_changes` |
+| Toplu penceresi: tür başına değer kutusu (sayı yazılır, diğerleri açılır liste, sadece "="), Nokta satırları dahil | `ui/dialogs/batch_edit_dialog.py` | `_on_param_change`, `_refresh_preview` |
+| Sunulan alanlar (favoriler = Özelleştir "Toplu" işaretleri EN ÜSTTE), satır vetosu, takım → r_tool | `ui/tabs/program_tab.py` | `_batch_param_options`, `_batch_can_apply`, `_sync_tool_radius`, `_apply_batch` |
+| Hızlı toplu | `ui/tabs/program_tab.py` | `_qb_arm` (anlık görüntü + anahtar), `_qb_sync` (fark → kopyala), `_qb_absorb`, `_qb_switch`, `_qb_paint` (turuncu çerçeve) |
+
+`_BATCH_ELIGIBLE` artık TÜRETİLİR (tüm SAYI alanları; elle listede 15 sayı alanı
+eksikti). `_BATCHABLE` = Özelleştir'deki "Toplu" kutusu (ad hariç her alan).
+
+**Hızlı toplu nasıl çalışır:** editör kurulunca açık satırın anlık görüntüsü
+alınır; düzenlemenin düştüğü HER yerde (`refresh_ops_tree` sonu,
+`_schedule_auto_calc` başı, `on_op_select` başı) satır görüntüyle KARŞILAŞTIRILIR,
+sadece değeri GERÇEKTEN değişen alanlar kopyalanır. **Neden fark:** satırdan
+çıkınca `_flush_entries` TÜM alanları eski değerleriyle yeniden yazar — "her
+kaydedişi kopyala" seçili satırları açık satırın KLONU yapardı (test §7).
+**Açık eylemler kopyalanmaz:** `_push_undo` önce bekleyen editör değişikliğini
+gönderir, sonra kopyalamayı askıya alır; eylem bitince (`after_idle`) sonucu
+görüntüye EMER (Reach⟲ her satırın kendi değerini hesaplar). Pas tablosu açılışı
+(#106 pin taşıması) da emilir.
+
+**GOTCHA'lar:**
+- "Alan boş" işareti (`_MISSING`) `deepcopy`'den GEÇMEMELİ — kopyası yeni nesne
+  olur, her boş alan sonsuza dek "değişti" görünür → ilk sürümde sonsuz döngü.
+- Kopyalama + yeniden hesap `_qb_busy` koruması İÇİNDE (yeniden giriş yok).
+- Geri al = TEK adım, açık satır dahil: "önce" durumu görüntü değerleri açık
+  satıra geri yazılarak kurulur.
+- Hedefler KİMLİKLE tutulur (geri al/sil satırları değiştirince kendiliğinden düşer).
+- Test yazarken satırlara DOĞRUDAN yazıp editörü tazelemezsen, geri al'ın
+  `_flush_entries`'i bayat kutu değerini "yeni düzenleme" sanar (test artefaktı).
+- `conformal_clearance_operation_specific` eksik anahtar = GENEL ayar
+  (`resolve_conformal`), sabit varsayılan DEĞİL → `current_value(params=)`.
+- Kendi `_push_undo`'sunu çağıran editör alanı hızlı topluyu DURAKLATIR (undo =
+  "düğme yaptı"). Örnek `_set_reach_source`: hızlı toplu açıkken push'u atlar.
+  Yeni böyle alan eklersen aynısını yap.
+- Liste tazeleme: `_cell_value(..., _uni)` — tür alan kümesi tazeleme başına BİR
+  kez (`refresh_ops_tree`), hücre başına değil (27 → 10 ms, 172 satır).
+Test: `_test_quick_batch_gui.py` (35).
 
 ### 24. Geliştiricilere Rapor Gönder (sorun paketi) — 2026-09-10
 

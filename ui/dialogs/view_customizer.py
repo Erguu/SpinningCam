@@ -2,7 +2,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from i18n import t
-from ui.tabs.program_tab import _default_cfg, _BATCH_ELIGIBLE, BORDER_COLORS
+from ui.tabs.program_tab import _default_cfg, _BATCHABLE, BORDER_COLORS
 from ui import dialog_sizing
 
 # Op types shown as tabs, with their display-label i18n keys.
@@ -163,11 +163,11 @@ class ViewCustomizerDialog(tk.Toplevel):
             col_var = tk.BooleanVar(value=(k in col_set))
             ttk.Checkbutton(body, variable=col_var).grid(row=gr, column=1)
             ttk.Checkbutton(body, variable=adv_var).grid(row=gr, column=2)
-            if k in _BATCH_ELIGIBLE:
+            if k in _BATCHABLE:
                 bat_var = tk.BooleanVar(value=(k in bat_set))
                 ttk.Checkbutton(body, variable=bat_var).grid(row=gr, column=3)
             else:
-                # Non-numeric param: batch modes (+=/=/×=) don't apply.
+                # Not batchable (the row's name).
                 bat_var = None
                 ttk.Label(body, text="—").grid(row=gr, column=3)
 

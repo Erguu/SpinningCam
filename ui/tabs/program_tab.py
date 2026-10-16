@@ -16,6 +16,7 @@ from path_generator import (NO_PASS_OP_TYPES, op_builds_back_pass,
                             resolve_speed_mode, speed_mode_choices)
 import pass_colors
 import pass_lock
+import batch_fields
 
 # Accurate default each op-parameter field falls back to when left empty.
 # Sourced from the op.get(key, DEFAULT) fallbacks in path_generator.py so the
@@ -398,19 +399,16 @@ def _has_exit_waypoints(op):
 
 
 # Customize dialog only offers the Batch checkbox for keys in this set.
-_BATCH_ELIGIBLE = {
-    "speed", "feed", "count", "start_z", "end_z", "p2_z_extend",
-    "proj_extend_bottom", "proj_extend_top", "p2_radius", "p2_radius_max_points",
-    "exit_max_points",
-    "exit_bow", "exit_bow_bias", "exit_mid_t",
-    "exit_mid_radius", "exit_mid_radius_end",
-    "p1_x", "p1_z", "p3_x", "p3_z", "reach", "reach_blank_factor",
-    "pass_angle", "progressive_angle_end", "progressive_reach_end",
-    "clearance", "rot", "contact_zone_mm", "feed_contact",
-    "feed_contact_end", "back_pass_feed", "back_pass_arc_x",
-    "back_pass_arc_z", "tilt_start", "tilt_end", "tilt_offset",
-    "plunge_start_x", "plunge_start_z", "plunge_end_x", "plunge_end_z",
-}
+# Every NUMBER field of every row type (the +=/=/×= modes). Was a hand-kept
+# list of 42; 15 number fields were missing from it (retract, tool-change
+# position, point position, link distance...). Derived now, so a new field is
+# batchable the day it is added to OP_PARAM_UNIVERSE.
+_BATCH_ELIGIBLE = {k for _u in OP_PARAM_UNIVERSE.values() for k in _u
+                   if batch_fields.kind(k) == batch_fields.NUMBER}
+# Every field the Batch window offers (numbers + on/off + choices) — 2026-10-16.
+# The Customize View "Batch" tick now means "favourite: list it first".
+_BATCHABLE = {k for _u in OP_PARAM_UNIVERSE.values() for k in _u
+              if batch_fields.kind(k) is not None}
 
 # Integer-valued params: batch results are rounded and floored to 1.
 _BATCH_INT_KEYS = {"count"}
@@ -521,6 +519,10 @@ class ProgramTab:
         # #67: op indices ticked in the ☑ column for batch editing. Cleared on
         # any structural mutation (indices would go stale) and on project load.
         self._batch_checked = set()
+        # Quick batch ("change all selected", 2026-10-16): see _qb_sync.
+        self._qb = None                 # {"op", "snap", "targets"} while armed
+        self._qb_suspend = False        # an explicit action is changing rows
+        self._qb_busy = False
         self._create_widgets()
 
     # ------------------------------------------------------------------
@@ -1193,10 +1195,15 @@ class ProgramTab:
                     seen.append(k)
         return seen
 
-    def _cell_value(self, op, key, op_type):
+    def _cell_value(self, op, key, op_type, _uni=None):
         """Text for one configurable column cell. '—' when the parameter does
-        not apply to this op type."""
-        if key not in self._universe_for(op_type):
+        not apply to this op type. `_uni` = {op_type: set of keys} prepared
+        once by refresh_ops_tree: rebuilding the list per CELL was ~60 % of a
+        refresh (2,400 rebuilds on a 172-row program — check-up 2026-10-16)."""
+        uni = _uni.get(op_type) if _uni is not None else None
+        if uni is None:
+            uni = self._universe_for(op_type)
+        if key not in uni:
             return "—"
         if key == "speed_mode":
             # Resolved, never raw. A legacy op can still hold "CSS" on disk while
@@ -1524,6 +1531,8 @@ class ProgramTab:
         _prop_sb.pack(side="right", fill="y")
         _prop_canvas.pack(side="left", fill="both", expand=True)
 
+        self._prop_canvas = _prop_canvas      # quick batch colours its border
+        self.var_quick_batch = tk.BooleanVar(value=False)
         self.f_prop_editor = ttk.Frame(_prop_canvas)
         _prop_win = _prop_canvas.create_window((0, 0), window=self.f_prop_editor, anchor="nw")
 
@@ -1665,6 +1674,7 @@ class ProgramTab:
 
         extra_cols = getattr(self, "_extra_cols", [])
         lock_reps = self._lock_reports()
+        _uni = {}
         for i, op in enumerate(ops):
             _on = op.get("enabled", True)
             _ot = op.get("type", "roughing")
@@ -1680,8 +1690,10 @@ class ProgramTab:
                     _fmt_num(_rr) if _rr is not None else "—",
                     (f"{_ra:.1f}°" if _ra is not None else "—"),
                     self._lock_cell(op, lock_reps.get(i))]
+            if extra_cols and _ot not in _uni:
+                _uni[_ot] = set(self._universe_for(_ot))
             for k in extra_cols:
-                vals.append(self._cell_value(op, k, _ot))
+                vals.append(self._cell_value(op, k, _ot, _uni))
             vals = tuple(vals)
             # Category tint (2026-08-31). Disabled ops are deliberately NOT
             # tinted: they contribute no toolpath, so there is no coloured pass
@@ -1709,6 +1721,7 @@ class ProgramTab:
         self.update_time_estimate()
         self._update_batch_button()
         self._refresh_open_pass_table()
+        self._qb_sync()
 
     def _refresh_open_pass_table(self):
         """Keep an OPEN pass table in step with edits made to its operation.
@@ -1779,6 +1792,165 @@ class ProgramTab:
         if set(self.tree_ops.selection()) != set(sel):
             self.tree_ops.selection_set(sel)
         self._schedule_auto_calc()
+
+    # ------------------------------------------------------------------
+    # Quick batch — "Change all selected" (2026-10-16)
+    # ------------------------------------------------------------------
+    # With several rows selected and the switch on, a change made in the open
+    # row's editor is copied to the other selected rows that have that field.
+    #
+    # HOW: the open row is snapshotted when the editor is built (_qb_arm); at
+    # every place an edit lands (_qb_sync: table refresh, calc scheduling, row
+    # change) the row is compared with the snapshot and ONLY the fields whose
+    # value really changed are copied (batch_fields.diff). A plain row click
+    # re-saves every field with its old value — copying "every save" would turn
+    # the selected rows into clones of the open one.
+    #
+    # Not copied: what an explicit action writes (Reach⟲, Angle⟲, Continue,
+    # pass table, Batch, undo...) — _push_undo suspends copying until the
+    # action is over and its result is absorbed into the snapshot.
+
+    def _qb_selected(self):
+        out = []
+        for item in self.tree_ops.selection():
+            try:
+                out.append(int(item))
+            except ValueError:
+                pass
+        return out
+
+    def _qb_universe(self):
+        return {ot: self._universe_for(ot)
+                for ot in ("roughing", "finishing", "cutting", "bending", "point")}
+
+    def _qb_arm(self):
+        """(Re)take the snapshot after the editor is built; show the switch."""
+        self._qb_suspend = False
+        sel = self._qb_selected()
+        ops = self.app.params.get("operations", [])
+        if len(sel) < 2:
+            if self.var_quick_batch.get():
+                self.var_quick_batch.set(False)
+            self._qb = None
+            self._qb_paint()
+            return
+        src = ops[sel[0]] if 0 <= sel[0] < len(ops) else None
+        if src is None:
+            self._qb = None
+            return
+        if self.var_quick_batch.get() and not pass_lock.is_locked(src):
+            keys = [k for k in self._universe_for(src.get("type", "roughing"))
+                    if batch_fields.kind(k) is not None]
+            self._qb = {"op": src, "snap": batch_fields.snapshot(src, keys),
+                        "targets": [ops[i] for i in sel[1:] if 0 <= i < len(ops)]}
+        else:
+            self._qb = None
+        self._qb_switch(len(sel))
+
+    def _qb_absorb(self):
+        """Accept the open row as it is now, without copying anything."""
+        self._qb_suspend = False
+        q = self._qb
+        if q is not None:
+            q["snap"] = batch_fields.snapshot(q["op"], list(q["snap"]))
+
+    def _qb_sync(self):
+        """Copy the fields the operator changed in the open row to the others."""
+        q = self._qb
+        if (q is None or self._qb_busy or getattr(self, "_in_bulk_flush", False)
+                or not self.var_quick_batch.get()):
+            return
+        ops = self.app.params.get("operations", [])
+        pos = {id(o): i for i, o in enumerate(ops)}
+        src_i = pos.get(id(q["op"]))
+        if src_i is None:                  # undo / delete replaced the row
+            self._qb = None
+            return
+        changes = batch_fields.diff(q["snap"], q["op"])
+        if not changes:
+            return
+        if self._qb_suspend:
+            self._qb_absorb()
+            return
+        targets = [pos[id(o)] for o in q["targets"] if id(o) in pos]
+        if not targets:
+            self._qb_absorb()
+            return
+        self._qb_busy = True
+        try:
+            # ONE undo step that also takes the open row back: rebuild the
+            # "before" state by putting the snapshot values into a copy.
+            before = copy.deepcopy(ops)
+            for k in changes:
+                old = q["snap"][k]
+                if batch_fields.is_missing(old):
+                    before[src_i].pop(k, None)
+                else:
+                    before[src_i][k] = copy.deepcopy(old)
+            self._op_undo.push(t("undo_quick_batch"), before, src_i,
+                               extra=getattr(self.app, "gui_pass_overrides", None))
+            self._update_undo_buttons()
+            applied, skipped = batch_fields.apply_changes(
+                ops, targets, changes, self._qb_universe(),
+                is_locked=pass_lock.is_locked, can_apply=self._batch_can_apply)
+            if "tool_id" in changes:
+                for i, keys in applied.items():
+                    if "tool_id" in keys:
+                        self._sync_tool_radius(ops[i])
+            self._qb_absorb()
+            self._qb_note(changes, applied, skipped)
+            self.refresh_ops_tree()
+            self._schedule_auto_calc()     # inside the guard: cannot re-enter
+        finally:
+            self._qb_busy = False
+
+    def _qb_note(self, changes, applied, skipped):
+        what = ", ".join(self._param_label(k) for k in changes)
+        rows = ", ".join(str(i + 1) for i in sorted(applied)) or "—"
+        text = t("status_quick_batch").format(what=what, rows=rows)
+        if skipped:
+            text += "   ·   " + t("status_quick_batch_skip").format(
+                rows=", ".join(str(i + 1) for i in sorted(skipped)))
+        try:
+            self.ui_root.lbl_info.config(text=text, fg="#ffb020" if skipped else "#ddd")
+        except Exception:
+            pass
+
+    def _qb_switch(self, n):
+        """The switch above the fields (only with 2+ rows selected)."""
+        on = self.var_quick_batch.get()
+        bg = "#c85a00" if on else "#3a3a4a"
+        f = tk.Frame(self.f_prop_editor, bg=bg)
+        kids = [k for k in self.f_prop_editor.winfo_children() if k is not f]
+        if kids:
+            f.pack(fill="x", padx=6, pady=(6, 2), before=kids[0])
+        else:
+            f.pack(fill="x", padx=6, pady=(6, 2))
+        self._qb_frame = f
+
+        def _toggle():
+            self._qb_sync()
+            self._qb = None
+            self.on_op_select(None, _flush=False)   # re-arm + repaint
+        tk.Checkbutton(f, text=t("chk_quick_batch").format(n=n), variable=self.var_quick_batch,
+                       command=_toggle, bg=bg, fg="#ffffff", selectcolor=bg,
+                       activebackground=bg, activeforeground="#ffffff",
+                       font=("Arial", 9, "bold")).pack(side="top", anchor="w", padx=4, pady=(2, 0))
+        if on:
+            tk.Label(f, text=t("lbl_quick_batch_on").format(n=n), bg=bg, fg="#ffffff",
+                     justify="left", anchor="w", wraplength=260).pack(
+                side="top", fill="x", padx=6, pady=(0, 4))
+        self._qb_paint()
+
+    def _qb_paint(self):
+        """Orange border around the whole field area while the switch is on."""
+        on = bool(self._qb is not None and self.var_quick_batch.get())
+        try:
+            self._prop_canvas.config(highlightthickness=3 if on else 0,
+                                     highlightbackground="#c85a00",
+                                     highlightcolor="#c85a00")
+        except Exception:
+            pass
 
     # ------------------------------------------------------------------
     # Pass lock (pass_lock.py, 2026-10-16)
@@ -1915,6 +2087,12 @@ class ProgramTab:
         it and retries later).
         """
         import threading
+        ops_now = self.app.params.get("operations", [])
+        # The worker reads THIS view: the row list as it was on the click (same
+        # row objects, own order). Moving or deleting rows in the window while
+        # it runs cannot change which row a snapshot is taken from.
+        view = dict(self.app.params)
+        view["operations"] = list(ops_now)
         self._locking = True
         self.app._calc_running = True
         self._lock_note(t("status_locking"))
@@ -1923,10 +2101,14 @@ class ProgramTab:
 
         def _work():
             try:
-                box["res"] = pass_lock.compute_locks(self.app.path_gen, self.app.params, todo)
+                box["res"] = pass_lock.compute_locks(self.app.path_gen, view, todo)
             except Exception as e:          # reported on the UI thread
                 box["err"] = e
 
+        # The rows THEMSELVES, not their numbers: the window stays usable for
+        # the few seconds this takes, and a row moved or deleted meanwhile must
+        # not hand its lock to whichever row now sits at that number.
+        _rows = {i: ops_now[i] for i in todo if 0 <= i < len(ops_now)}
         th = threading.Thread(target=_work, daemon=True)
         th.start()
 
@@ -1944,11 +2126,19 @@ class ProgramTab:
                 return
             locks, skipped = box["res"]
             ops = self.app.params.get("operations", [])
+            alive = {id(o) for o in ops}
+            gone = [i for i in locks if id(_rows.get(i)) not in alive]
+            locks = {i: lk for i, lk in locks.items() if i not in gone}
             if locks:
                 self._push_undo(t("ctx_lock"))
                 for i, lk in locks.items():
-                    if 0 <= i < len(ops) and not pass_lock.is_locked(ops[i]):
-                        ops[i][pass_lock.LOCK_KEY] = lk
+                    row = _rows[i]
+                    if not pass_lock.is_locked(row):
+                        row[pass_lock.LOCK_KEY] = lk
+                # Report the rows where they are NOW.
+                pos = {id(o): k for k, o in enumerate(ops)}
+                locks = {pos[id(_rows[i])]: lk for i, lk in locks.items()}
+            skipped = sorted(set(skipped) | set(gone))
             if skipped:
                 self._lock_note(t("msg_lock_skipped").format(
                     rows=", ".join(str(i + 1) for i in skipped)).replace("\n", " "))
@@ -2034,6 +2224,9 @@ class ProgramTab:
         if getattr(self, "_in_bulk_flush", False):
             self._bulk_needs_calc = True
             return
+        # Every editor checkbox / combo schedules a calc, but not all of them
+        # refresh the table — so this is the second place quick batch looks.
+        self._qb_sync()
         if self._auto_calc_debounce_id is not None:
             self.frame.after_cancel(self._auto_calc_debounce_id)
         self._auto_calc_debounce_id = self.frame.after(delay_ms, self._fire_auto_calc)
@@ -2170,6 +2363,16 @@ class ProgramTab:
         Called by every op-list mutator (add/del/move/toggle/split/continue/
         Reach⟲/Angle⟲/suggester insert). Per-field typing edits deliberately
         do NOT push — they are cheap to redo by hand and would flood the stack."""
+        # Quick batch: an explicit action is about to change rows. A pending
+        # editor change goes out first; what the ACTION writes is never copied
+        # to the other selected rows (Reach⟲ computes each row's own value).
+        if not self._qb_busy:
+            self._qb_sync()
+            self._qb_suspend = True
+            try:
+                self.frame.after_idle(self._qb_absorb)
+            except Exception:
+                pass
         self._op_undo.push(label, self.app.params.get("operations", []),
                            self._sel_op_idx(),
                            extra=getattr(self.app, "gui_pass_overrides", None))
@@ -2400,21 +2603,38 @@ class ProgramTab:
             self.btn_batch.config(state="disabled", text=t("btn_batch"))
 
     def _batch_param_options(self, targets):
-        """Ordered [(key, label)] offered in the batch dialog: union of the
-        Batch-ticked params across the target ops' types, numeric-only."""
+        """Ordered [(key, label)] offered in the batch dialog: EVERY field the
+        target ops' types have (numbers, on/off, choices — batch_fields), with
+        the fields ticked "Batch" in Customize View first as favourites."""
         ops = self.app.params.get("operations", [])
         types = []
         for i in targets:
             ot = ops[i].get("type", "roughing")
             if ot not in types:
                 types.append(ot)
-        seen = []
+        fav = []
         for ot in types:
-            uni = set(self._universe_for(ot))
             for k in self._view_cfg(ot)["batch"]:
-                if k in uni and k in _BATCH_ELIGIBLE and k not in seen:
-                    seen.append(k)
-        return [(k, self._param_label(k)) for k in seen]
+                if k not in fav:
+                    fav.append(k)
+        keys = batch_fields.options(types, self._universe_for, favourites=fav)
+        return [(k, self._param_label(k)) for k in keys]
+
+    def _batch_can_apply(self, op, key, value):
+        """Per-row veto shared by Batch and quick batch: the same refusals the
+        editor makes. 'Follow the blank' needs a blank flange to follow."""
+        if key == "reach_follow_blank" and value and not op.get("reach_follow_blank", False):
+            return self._blank_reach_values(op) is not None
+        return True
+
+    def _sync_tool_radius(self, op):
+        """A new tool brings its roller radius, exactly as the editor's tool box
+        does (on_tool_change): calibrated r_tool first, else the nominal radius."""
+        found = next((tl for tl in (getattr(self.ui_root, "tool_library", None) or [])
+                      if tl.get("id") == op.get("tool_id")), None)
+        if found:
+            r = found.get("r_tool")
+            op["r_tool"] = r if r is not None else found.get("radius", 0.0)
 
     @staticmethod
     def _batch_compute(ops, indices, key, mode, value, universe):
@@ -2604,8 +2824,10 @@ class ProgramTab:
         self._push_undo(t("btn_batch"))
         ops = self.app.params.get("operations", [])
         for idx, (_old, new) in changes.items():
-            if 0 <= idx < len(ops):
+            if 0 <= idx < len(ops) and not pass_lock.is_locked(ops[idx]):
                 ops[idx][key] = new
+                if key == "tool_id":
+                    self._sync_tool_radius(ops[idx])
         self.refresh_ops_tree()
         # Rebuild the editor so its entry widgets (and savers) pick up the new
         # values — otherwise the anchor op's next flush would write the stale
@@ -2621,9 +2843,12 @@ class ProgramTab:
             pass
 
     def on_op_select(self, event, _flush=True):
+        if not getattr(self, "_in_bulk_flush", False):
+            self._qb_sync()          # copy a pending change to the OLD selection
         self._build_op_editor(event, _flush)
         if not getattr(self, "_in_bulk_flush", False):
             self._apply_lock_readonly()
+            self._qb_arm()
 
     def _build_op_editor(self, event, _flush=True):
         # Re-entrant calls DURING a bulk flush (a rebuild=True field saver calls
@@ -3618,7 +3843,11 @@ class ProgramTab:
                         v.set(False)
                         messagebox.showinfo(t("msg_reach_title"), t("msg_follow_blocked"))
                         return
-                self._push_undo(t("lbl_reach_source"))   # #77: mode switch is undoable
+                # #77: mode switch is undoable. With quick batch armed, the copy
+                # makes ONE undo step for every row — a second one here would
+                # also pause the copy (an undo step means "a button did this").
+                if not (self._qb is not None and self.var_quick_batch.get()):
+                    self._push_undo(t("lbl_reach_source"))
                 _op["reach_follow_blank"] = v.get()
                 self.on_op_select(None, _flush=False)  # rebuild: lock/unlock + modifier rows
                 self._schedule_auto_calc()
@@ -5392,7 +5621,9 @@ class ProgramTab:
         from ui.dialogs.pass_table import PassTableDialog
         # Tracked so edits to the operation behind it keep the table in step
         # (_refresh_open_pass_table). The dialog clears this on destroy.
+        self._qb_sync()
         self._open_pass_table = PassTableDialog(self.ui_root, self.app, self, idx)
+        self._qb_absorb()            # the #106 pin lift is not an operator edit
 
     def open_pass_compare(self):
         """#104: compare any two passes side by side.

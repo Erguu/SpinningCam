@@ -1248,10 +1248,32 @@ Rows where the parameter doesn't apply (wrong operation type, or
 no base value for +=/×=) are greyed out and skipped.
 
 The whole batch is ONE undo step: a single Ctrl+Z reverts all of
-it. Which parameters appear in the dropdown is chosen per program
-in Customize… (the third "Batch" checkbox; numeric parameters
-only). Pass count is rounded to a whole number and never drops
-below 1.
+it. EVERY field can be batched — numbers, on/off boxes and choice
+lists (direction, pass shape, tool, retract order…), Point rows
+included. On/off and choice fields can only be SET (a dropdown
+instead of a typed value). The fields ticked "Batch" in Customize…
+are your favourites: they are listed FIRST. Not offered: the row
+name, and per-pass pins / hand-drawn exits. Choosing a tool also
+sets each row's roller radius from the tool library. Locked rows
+are never changed. Pass count is rounded to a whole number and
+never drops below 1.
+
+QUICK BATCH — "Change all selected"
+════════════════════════════════════════════════════════════════
+Select several rows (Shift/Ctrl+click). A switch appears above the
+fields: "Change all selected (N)". It is OFF by default.
+Switch it on: the field area gets an ORANGE border, and a change
+you make in the open row's fields is copied to every selected row
+that has that field. Only the field you actually change is copied
+— the other fields of the other rows stay as they are.
+- Rows without that field (e.g. back pass on a finishing row) and
+  locked rows are skipped; the status bar lists the rows changed
+  and the rows skipped.
+- One change = one Ctrl+Z, the open row included.
+- Values that a button computes per row (Reach⟲, Angle⟲,
+  Continue ⤵, the Pass Table) are NOT copied.
+- It only SETS the same value. For "+2 mm" or "×1.1" use Batch.
+- Selecting a single row turns the switch off again.
 
 
 OPERATION LIBRARY (right-click → operation Library)
@@ -1288,9 +1310,9 @@ which you rarely touch. Two controls tame this:
     operations table (so you can compare operations at a glance),
     and/or "Advanced" to hide it from the property editor. A
     parameter can be basic for one type and advanced for another.
-    A third "Batch" checkbox picks which parameters the Batch edit
-    dialog offers (numeric parameters only; "—" means the
-    parameter cannot be batch-edited). A "Border" dropdown draws a
+    A third "Batch" checkbox marks FAVOURITES: they are listed
+    first in the Batch dialog (every field is offered anyway;
+    "—" means the field cannot be batch-edited — the row name). A "Border" dropdown draws a
     colored rectangle around that parameter's LABEL in the property
     editor (Red / Green / Blue / Orange / Purple / Yellow, or "—"
     for none) — a visual flag to point another user at the
@@ -2345,10 +2367,33 @@ Parametrenin geçerli olmadığı satırlar (yanlış operasyon tipi veya
 +=/×= için taban değer yok) gri gösterilir ve atlanır.
 
 Tüm toplu işlem TEK geri-al adımıdır: tek Ctrl+Z hepsini geri
-alır. Açılır listede hangi parametrelerin sunulacağı programa özel
-olarak Özelleştir… penceresinde seçilir (üçüncü "Toplu" kutusu;
-yalnız sayısal parametreler). Pas sayısı tam sayıya yuvarlanır ve
-1'in altına düşmez.
+alır. HER alan toplu düzenlenebilir — sayılar, aç/kapat kutuları ve
+seçim listeleri (yön, pas şekli, takım, geri çekilme sırası…), Nokta
+satırları dahil. Aç/kapat ve seçim alanları yalnız ATANIR (değer
+yazmak yerine açılır liste). Özelleştir…'de "Toplu" işaretli alanlar
+favorilerinizdir: listede EN ÜSTTE çıkar. Sunulmayanlar: satır adı ve
+pas başına pinler / elle çizilen çıkışlar. Takım seçmek her satırın
+rulo yarıçapını da takım kütüphanesinden ayarlar. Kilitli satırlar
+asla değişmez. Pas sayısı tam sayıya yuvarlanır ve 1'in altına
+düşmez.
+
+HIZLI TOPLU — "Seçili hepsini değiştir"
+════════════════════════════════════════════════════════════════
+Birkaç satır seçin (Shift/Ctrl+tık). Alanların üstünde bir anahtar
+çıkar: "Seçili hepsini değiştir (N)". Varsayılan olarak KAPALI.
+Açınca alan bölgesi TURUNCU çerçeve alır ve açık satırın alanlarında
+yaptığınız değişiklik, o alana sahip tüm seçili satırlara kopyalanır.
+Yalnız GERÇEKTEN değiştirdiğiniz alan kopyalanır — diğer satırların
+öteki alanları olduğu gibi kalır.
+- O alanı olmayan satırlar (örn. bitirme satırında geri pas) ve
+  kilitli satırlar atlanır; durum çubuğu değişen ve atlanan
+  satırları yazar.
+- Bir değişiklik = bir Ctrl+Z, açık satır dahil.
+- Bir düğmenin satır başına hesapladığı değerler (Reach⟲, Açı⟲,
+  Devam ⤵, Pas Tablosu) KOPYALANMAZ.
+- Yalnız aynı değeri ATAR. "+2 mm" veya "×1.1" için Toplu'yu
+  kullanın.
+- Tek satır seçmek anahtarı yeniden kapatır.
 
 
 OPERASYON KÜTÜPHANESİ (sağ-tık → operasyon Kütüphanesi)
@@ -2386,9 +2431,9 @@ nadiren dokunursunuz. İki kontrol bunu düzenler:
     bakışta karşılaştırmak için) ve/veya "Gelişmiş"i işaretleyerek
     özellik editöründen gizleyebilirsiniz. Bir parametre bir tip
     için temel, başka bir tip için gelişmiş olabilir. Üçüncü
-    "Toplu" kutusu, Toplu düzenleme penceresinin hangi
-    parametreleri sunacağını seçer (yalnız sayısal parametreler;
-    "—" = o parametre toplu düzenlenemez).
+    "Toplu" kutusu FAVORİLERİ işaretler: Toplu penceresinde en
+    üstte listelenirler (her alan zaten sunulur; "—" = o alan toplu
+    düzenlenemez — satır adı).
 
   - "Sütun Sırası" sekmesi operasyon tablosunun SOLDAN SAĞA
     sırasını belirler. Tek bir genel sıradır (tablo tüm operasyon

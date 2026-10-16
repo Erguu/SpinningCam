@@ -5,6 +5,50 @@ Sorun çıkarsa buraya bak — hangi satır değişti, neden, ne bekleniyor.
 
 ---
 
+## 2026-10-16 (c) — Check-up düzeltmeleri (kilit + toplu) + liste hızlandırma
+
+Salt-okunur check-up'ta bulundu, kullanıcı "fix them and commit" dedi:
+1. **Toplu: Konformal klerens sessizce hiçbir şey yapmıyordu** — dokunulmamış satır
+   genel ayarı izler (`resolve_conformal`); Toplu düz False okuyordu → "Kapalı"
+   gösterip Kapalı'ya atarken satırı ATLIYORDU. `batch_fields.current_value(params=)`.
+2. **Kilit arka planda sürerken satır taşınır/silinirse kilit YANLIŞ satıra
+   yazılıyordu** (satır NUMARASIYLA). Artık satır nesnesiyle; işçi tıklama anındaki
+   satır listesinin kendi kopyasını okur.
+3. **Hızlı toplu "Reach kaynağı: sacı takip et"i kopyalamıyordu** — o anahtar kendi
+   geri-al adımını kaydediyor, hızlı toplu bunu "bir düğme yaptı" sanıp
+   duraklıyordu. Hızlı toplu açıkken o adımı atlıyor (hızlı toplunun tek adımı yeter).
+4. **Liste tazeleme 27 → 10 ms** (172 satır, aynı koşuda ölçüldü): `_cell_value`
+   her HÜCREDE tür alan listesini yeniden kuruyordu (2.400 kez/tazeleme).
+Testler: `_test_quick_batch_gui.py` §14–15, `_test_pass_lock_gui.py` §11.
+Tam süit (düzeltmeler öncesi) 118/119 — düşen `_test_zero_rapids.py` eskiden beri.
+
+---
+
+## 2026-10-16 (b) — Toplu: her alan + Hızlı toplu ("Seçili hepsini değiştir")
+
+**İstek (kullanıcı):** (1) Toplu'da daha çok / tüm parametreler. (2) Çoklu seçimde
+açık satırın editöründe yapılan değişiklik seçili tüm satırlara (o alan varsa)
+uygulansın. Kullanıcı kararı: (2) için ANAHTAR, varsayılan KAPALI ("ileride
+varsayılan açık yapabiliriz").
+
+**Ne yapıldı:** yeni saf `batch_fields.py`. Toplu penceresi artık 72 alan sunuyor
+(önce 42 sayı): aç/kapat + seçim alanları ("=" ile, açılır liste), Nokta satırları,
+eksik 15 sayı alanı (geri çekilme, takım değişim konumu, nokta konumu, bağlantı
+mesafesi…). Özelleştir "Toplu" işaretleri artık FAVORİ (listede üstte). Takım
+toplu değişince her satırın r_tool'u kütüphaneden. Hızlı toplu: 2+ satır seçiliyken
+editör üstünde anahtar; açıkken turuncu çerçeve; sadece GERÇEKTEN değişen alan
+kopyalanır; kilitli/alanı olmayan satır atlanır, durum çubuğu söyler; tek Ctrl+Z.
+Ayrıntı: `CODE_NAVIGATION.md` §23e.
+
+**Ölçüldü / test:** `_test_quick_batch_gui.py` 31/31 (dahil: "satırdan çıkınca her
+alan yeniden yazılır → sadece değişen kopyalanır"). İlgili 15 test dosyası geçti.
+Motor/reçete DEĞİŞMEDİ (sadece arayüz) → golden etkilenmez.
+
+**Geri alma:** hızlı toplu = `program_tab.py` `_qb_*` + 4 kanca satırı; Toplu'nun
+eski davranışı = `_batch_param_options`'ı `_BATCH_ELIGIBLE` ∩ işaretlilere döndür.
+
+---
+
 ## 2026-10-16 — Pas kilidi (satır başına 🔒)
 
 **İstek (kullanıcı):** PLC modunda paslar tek satır bütçesini paylaşıyor; yarısını
