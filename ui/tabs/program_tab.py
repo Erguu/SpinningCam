@@ -15,6 +15,7 @@ from path_generator import (NO_PASS_OP_TYPES, op_builds_back_pass,
                             resolve_retract_motion, retract_motion_is_risky,
                             resolve_speed_mode, speed_mode_choices)
 import pass_colors
+import pass_lock
 
 # Accurate default each op-parameter field falls back to when left empty.
 # Sourced from the op.get(key, DEFAULT) fallbacks in path_generator.py so the
@@ -127,6 +128,12 @@ _POINT_KEYS = ["point_mode", "point_x", "point_z", "point_standoff",
 # not restated, so the editor and the path builder cannot disagree about which
 # types those are.
 _NO_PASS_OP_TYPES = NO_PASS_OP_TYPES
+
+# Lock marker. NOT the 🔒 emoji: Tk on Windows draws it tiny and pale grey, and
+# on a tinted row it vanished (user, 2026-10-16). ⚿ (U+26BF, squared key) is a
+# solid black glyph from Segoe UI Symbol — checked by screenshot at the app's
+# DPI scaling.
+LOCK_GLYPH = "⚿"
 
 OP_PARAM_UNIVERSE = {
     "roughing": _UNIVERSE_COMMON + _TOOL_CHANGE_KEYS + [
@@ -1224,7 +1231,7 @@ class ProgramTab:
         ("Sel", None), ("Idx", None), ("On", "col_on"), ("Type", "col_type"),
         ("Count", "col_count"), ("Tool", "col_tool"),
         ("RealEndZ", "col_real_end_z"), ("EndReach", "col_end_reach"),
-        ("EndAngle", "col_end_angle"),
+        ("EndAngle", "col_end_angle"), ("Lock", "col_lock"),
     )
 
     def _col_label(self, cid):
@@ -1254,12 +1261,19 @@ class ProgramTab:
         saved = [c for c in self.app.params.get("op_view_col_order", [])
                  if c in cols and c != "Sel"]
         rest = saved + [c for c in cols if c not in saved and c != "Sel"]
+        # The lock column (2026-10-16) is a DATA column at the end, so the
+        # positional value order other code and tests read is unchanged — but it
+        # is SHOWN next to On/off, where the operator looks, unless they have
+        # placed it themselves.
+        if "Lock" in rest and "Lock" not in saved and "On" in rest:
+            rest.remove("Lock")
+            rest.insert(rest.index("On") + 1, "Lock")
         return ("Sel",) + tuple(rest)
 
     def rebuild_tree_columns(self):
         """(Re)configure the ops-table columns: fixed base + configured extras."""
         extra = self._column_union()
-        base = ("Sel", "Idx", "On", "Type", "Count", "Tool", "RealEndZ", "EndReach", "EndAngle")
+        base = ("Sel", "Idx", "On", "Type", "Count", "Tool", "RealEndZ", "EndReach", "EndAngle", "Lock")
         cols = base + tuple(f"x_{k}" for k in extra)
         self.tree_ops.configure(columns=cols)
         self.tree_ops.heading("Sel", text="☑", command=self._toggle_all_checks); self.tree_ops.column("Sel", width=28, anchor="center")
@@ -1271,6 +1285,7 @@ class ProgramTab:
         self.tree_ops.heading("RealEndZ", text=t("col_real_end_z")); self.tree_ops.column("RealEndZ", width=75, anchor="center")
         self.tree_ops.heading("EndReach", text=t("col_end_reach")); self.tree_ops.column("EndReach", width=70, anchor="center")
         self.tree_ops.heading("EndAngle", text=t("col_end_angle")); self.tree_ops.column("EndAngle", width=65, anchor="center")
+        self.tree_ops.heading("Lock", text=LOCK_GLYPH); self.tree_ops.column("Lock", width=32, anchor="center")
         for k in extra:
             self.tree_ops.heading(f"x_{k}", text=self._param_label(k))
             self.tree_ops.column(f"x_{k}", width=75, anchor="center")
@@ -1296,7 +1311,7 @@ class ProgramTab:
         f_tree = ttk.Frame(self.frame)
         f_tree.pack(fill="both", expand=True, padx=5, pady=5)
 
-        cols = ("Sel", "Idx", "On", "Type", "Count", "Tool", "RealEndZ", "EndReach", "EndAngle")
+        cols = ("Sel", "Idx", "On", "Type", "Count", "Tool", "RealEndZ", "EndReach", "EndAngle", "Lock")
         self.tree_ops = ttk.Treeview(f_tree, columns=cols, show="headings", height=6)
         self.tree_ops.heading("Sel", text="☑", command=self._toggle_all_checks); self.tree_ops.column("Sel", width=28, anchor="center")
         self.tree_ops.heading("Idx", text="#"); self.tree_ops.column("Idx", width=30)
@@ -1307,7 +1322,10 @@ class ProgramTab:
         self.tree_ops.heading("RealEndZ", text=t("col_real_end_z")); self.tree_ops.column("RealEndZ", width=75, anchor="center")
         self.tree_ops.heading("EndReach", text=t("col_end_reach")); self.tree_ops.column("EndReach", width=70, anchor="center")
         self.tree_ops.heading("EndAngle", text=t("col_end_angle")); self.tree_ops.column("EndAngle", width=65, anchor="center")
+        self.tree_ops.heading("Lock", text=LOCK_GLYPH); self.tree_ops.column("Lock", width=32, anchor="center")
         self.tree_ops.tag_configure("op_disabled", foreground="#9e9e9e")
+        self.tree_ops.tag_configure("op_locked", foreground="#9e9e9e")
+        self.tree_ops.tag_configure("op_lock_stale", foreground="#b36b00")
 
         # Vertical + horizontal scrollbars. The table can carry many configured
         # columns (Zone Start/End Z, clearance, feeds…) — without the horizontal
@@ -1646,6 +1664,7 @@ class ProgramTab:
         angle_map = dict(getattr(self.app.path_gen, "last_op_end_angle", {}) or {})
 
         extra_cols = getattr(self, "_extra_cols", [])
+        lock_reps = self._lock_reports()
         for i, op in enumerate(ops):
             _on = op.get("enabled", True)
             _ot = op.get("type", "roughing")
@@ -1659,7 +1678,8 @@ class ProgramTab:
                     op.get("count", 1), op.get("tool_id", "?"),
                     _fmt_num(_rz) if _rz is not None else "—",
                     _fmt_num(_rr) if _rr is not None else "—",
-                    (f"{_ra:.1f}°" if _ra is not None else "—")]
+                    (f"{_ra:.1f}°" if _ra is not None else "—"),
+                    self._lock_cell(op, lock_reps.get(i))]
             for k in extra_cols:
                 vals.append(self._cell_value(op, k, _ot))
             vals = tuple(vals)
@@ -1671,6 +1691,12 @@ class ProgramTab:
             tags = () if _on else ("op_disabled",)
             if _on:
                 tags = (self._op_color_tag(op),)
+            # A locked row is greyed out like a switched-off one (user,
+            # 2026-10-16) — it is still ON (✓) and still runs; grey says "you
+            # cannot edit this". Out of date: amber, so it stands out.
+            if _on and pass_lock.is_locked(op):
+                tags = ("op_lock_stale",) if self._lock_is_stale(op, lock_reps.get(i)) \
+                    else ("op_locked",)
             if i < len(existing_items):
                 self.tree_ops.item(existing_items[i], values=vals, tags=tags)
             else:
@@ -1753,6 +1779,240 @@ class ProgramTab:
         if set(self.tree_ops.selection()) != set(sel):
             self.tree_ops.selection_set(sel)
         self._schedule_auto_calc()
+
+    # ------------------------------------------------------------------
+    # Pass lock (pass_lock.py, 2026-10-16)
+    # ------------------------------------------------------------------
+
+    def _lock_reports(self):
+        """pass_lock.check_program for the current toolpaths, cached.
+
+        refresh_ops_tree runs on every op edit; the geometric check only needs
+        redoing when the toolpaths or the row list changed. Settings changes
+        are caught live by _lock_cell.
+        """
+        ops = self.app.params.get("operations", [])
+        if not any(pass_lock.is_locked(o) for o in ops):
+            return {}
+        pg = self.app.path_gen
+        key = (id(getattr(pg, "last_calculated_paths", None)),
+               tuple((id(o), bool(o.get("enabled", True)), id(o.get(pass_lock.LOCK_KEY)))
+                     for o in ops))
+        if getattr(self, "_lock_cache_key", None) != key:
+            try:
+                self._lock_cache = pass_lock.check_program(pg, self.app.params)
+            except Exception as e:
+                from logger_config import logger
+                logger.error(f"pass lock check failed: {e}")
+                self._lock_cache = {}
+            self._lock_cache_key = key
+        return self._lock_cache
+
+    def _lock_is_stale(self, op, rep):
+        if not pass_lock.is_locked(op):
+            return False
+        return bool((rep and rep.get("stale")) or pass_lock.changed_settings(op))
+
+    def _lock_cell(self, op, rep):
+        if not pass_lock.is_locked(op):
+            return ""
+        return "⚠" if self._lock_is_stale(op, rep) else LOCK_GLYPH
+
+    def lock_why(self, op, rep):
+        """Plain-language reasons a lock is out of date, one per line."""
+        lines = []
+        rep = rep or {}
+        if rep.get("count") is not None:
+            a, b = rep["count"]
+            lines.append(t("lock_why_count").format(a=a, b=b))
+        shift = rep.get("shift")
+        if shift is not None and shift > pass_lock.SHAPE_TOL_MM:
+            lines.append(t("lock_why_shift").format(mm=f"{shift:.2f}"))
+        keys = pass_lock.changed_settings(op)
+        if keys:
+            lines.append(t("lock_why_settings").format(
+                what=", ".join(self._param_label(k) for k in keys[:6])
+                     + (" …" if len(keys) > 6 else "")))
+        ins = rep.get("inputs") or []
+        if ins and lines:
+            lines.append(t("lock_why_inputs").format(
+                what=", ".join(t("lock_in_" + k) for k in ins)))
+        return lines
+
+    def _locked_rows(self, idxs):
+        ops = self.app.params.get("operations", [])
+        return [i for i in idxs if 0 <= i < len(ops) and pass_lock.is_locked(ops[i])]
+
+    def _refuse_if_locked(self, idxs, title=None):
+        """True (and tells the operator) when any of `idxs` is locked.
+
+        Every action that rewrites a row's settings calls this first: a locked
+        row is the one the operator has tested, and the program must not change
+        it behind their back.
+        """
+        locked = self._locked_rows(idxs)
+        if not locked:
+            return False
+        # A status note, not a pop-up (user, 2026-10-16): a locked row is meant
+        # to be looked at freely, and a modal on every attempt reads as an error.
+        self._lock_note(t("msg_lock_refuse").format(
+            rows=", ".join(str(i + 1) for i in locked)).replace("\n", " "))
+        return True
+
+    def _lock_note(self, text):
+        try:
+            self.ui_root.lbl_info.config(text=text, fg="#ffb020")
+        except Exception:
+            pass
+
+    def _calc_pending(self):
+        return bool(self.app._calc_running or self._auto_calc_debounce_id is not None)
+
+    def toggle_lock(self, idxs=None):
+        """Lock the given rows (default: selection); unlock them if all are locked."""
+        if idxs is None:
+            idxs = []
+            for item in self.tree_ops.selection():
+                try:
+                    idxs.append(int(item))
+                except ValueError:
+                    pass
+        ops = self.app.params.get("operations", [])
+        idxs = sorted({i for i in idxs if 0 <= i < len(ops)})
+        if not idxs:
+            return
+        if all(pass_lock.is_locked(ops[i]) for i in idxs):
+            self._push_undo(t("ctx_unlock"))
+            pass_lock.unlock_ops(ops, idxs)
+            self._after_lock_change()
+            return
+        # A lock freezes what an export would send RIGHT NOW, i.e. the last
+        # calculation. One about to replace it would leave the lock describing
+        # toolpaths that are already gone.
+        if getattr(self, "_locking", False):
+            return                              # one lock at a time
+        if self._calc_pending():
+            # Lock as soon as the calculation lands, instead of a pop-up.
+            self._lock_note(t("msg_lock_busy").replace("\n", " "))
+            self.frame.after(250, lambda i=list(idxs): self.toggle_lock(i))
+            return
+        if hasattr(self.ui_root, "ui_machine"):
+            try:
+                self.ui_root.ui_machine.sync_params()
+            except Exception:
+                pass
+        self._flush_entries()
+        todo = [i for i in idxs if not pass_lock.is_locked(ops[i])]
+        self._start_lock_worker(todo)
+
+    def _start_lock_worker(self, todo):
+        """Compute the snapshots in a background thread; apply them here.
+
+        With PLC auto-tune a lock re-fits the tolerance for the whole program
+        (measured 4.3 s on the shop's 80-row program) — on the UI thread that
+        froze the window. The calc flag is held meanwhile, so no calculation can
+        replace the toolpaths under the worker (every calc entry point checks
+        it and retries later).
+        """
+        import threading
+        self._locking = True
+        self.app._calc_running = True
+        self._lock_note(t("status_locking"))
+        self.ui_root.config(cursor="watch")
+        box = {}
+
+        def _work():
+            try:
+                box["res"] = pass_lock.compute_locks(self.app.path_gen, self.app.params, todo)
+            except Exception as e:          # reported on the UI thread
+                box["err"] = e
+
+        th = threading.Thread(target=_work, daemon=True)
+        th.start()
+
+        def _poll():
+            if th.is_alive():
+                self.frame.after(80, _poll)
+                return
+            self.app._calc_running = False
+            self._locking = False
+            self.ui_root.config(cursor="")
+            if "err" in box:
+                from logger_config import logger
+                logger.error(f"pass lock failed: {box['err']}")
+                self._lock_note(f"{t('msg_lock_title')}: {box['err']}")
+                return
+            locks, skipped = box["res"]
+            ops = self.app.params.get("operations", [])
+            if locks:
+                self._push_undo(t("ctx_lock"))
+                for i, lk in locks.items():
+                    if 0 <= i < len(ops) and not pass_lock.is_locked(ops[i]):
+                        ops[i][pass_lock.LOCK_KEY] = lk
+            if skipped:
+                self._lock_note(t("msg_lock_skipped").format(
+                    rows=", ".join(str(i + 1) for i in skipped)).replace("\n", " "))
+            elif locks:
+                self._lock_note(t("status_locked").format(
+                    rows=", ".join(str(i + 1) for i in sorted(locks))))
+            self._after_lock_change()
+        self.frame.after(80, _poll)
+
+    def _after_lock_change(self):
+        self._lock_cache_key = None
+        sel = self.tree_ops.selection()
+        self.refresh_ops_tree()
+        if sel:
+            self.tree_ops.selection_set(sel)
+            self.on_op_select(None, _flush=False)
+
+    def _apply_lock_readonly(self):
+        """Make the editor of a locked row read-only, with a banner on top."""
+        sel = self.tree_ops.selection()
+        if not sel:
+            return
+        try:
+            idx = int(sel[0])
+            op = self.app.params["operations"][idx]
+        except (ValueError, IndexError, KeyError):
+            return
+        if not pass_lock.is_locked(op):
+            return
+        inputs = ("TEntry", "Entry", "TCombobox", "TCheckbutton", "Checkbutton",
+                  "TButton", "Button", "TSpinbox", "Spinbox", "TRadiobutton",
+                  "Radiobutton", "Text", "Scale", "TScale")
+
+        def _walk(w):
+            for c in w.winfo_children():
+                if c.winfo_class() in inputs:
+                    try:
+                        c.configure(state="disabled")
+                    except tk.TclError:
+                        pass
+                _walk(c)
+        _walk(self.f_prop_editor)
+        # Nothing on a locked row may write back on focus-out / the next flush.
+        self._active_entry_savers = []
+
+        rep = self._lock_reports().get(idx)
+        stale = self._lock_is_stale(op, rep)
+        bg = "#5a3b00" if stale else "#1f3a2a"
+        f = tk.Frame(self.f_prop_editor, bg=bg)
+        self._lock_banner = f
+        kids = [k for k in self.f_prop_editor.winfo_children() if k is not f]
+        if kids:
+            f.pack(fill="x", padx=6, pady=(6, 4), before=kids[0])
+        else:
+            f.pack(fill="x", padx=6, pady=(6, 4))
+        when = op[pass_lock.LOCK_KEY].get("when", "")
+        text = t("lbl_lock_banner").format(when=when)
+        if stale:
+            text = t("lbl_lock_banner_stale").format(when=when) + "\n" + "\n".join(
+                "• " + w for w in self.lock_why(op, rep))
+        tk.Label(f, text=text, bg=bg, fg="#ffffff", justify="left", anchor="w",
+                 wraplength=260).pack(side="left", fill="x", expand=True, padx=6, pady=4)
+        ttk.Button(f, text=t("ctx_unlock"),
+                   command=lambda i=idx: self.toggle_lock([i])).pack(side="right", padx=4, pady=4)
 
     def _on_tree_double_click(self, event):
         # Double-click anywhere on a row toggles its enabled state — except on
@@ -2052,6 +2312,11 @@ class ProgramTab:
         Returns 'break' there so the click doesn't change the row selection."""
         if self.tree_ops.identify_region(event.x, event.y) != "cell":
             return None
+        # NOTE: the lock cell is deliberately NOT clickable. It used to lock /
+        # unlock on a single click — an invisible cell right after On, so normal
+        # row clicks locked rows, skipped the selection (no blue highlight) and
+        # froze the window for the auto-tune fit (user, 2026-10-16). Locking is
+        # an explicit action: right-click ▸ Lock, or the editor's Unlock button.
         if self.tree_ops.identify_column(event.x) != "#1":  # Sel is first
             return None
         row = self.tree_ops.identify_row(event.y)
@@ -2194,6 +2459,8 @@ class ProgramTab:
         targets = self._batch_targets()
         if len(targets) < 2:
             return
+        if self._refuse_if_locked(targets, t("dlg_batch_title")):
+            return
         options = self._batch_param_options(targets)
         if not options:
             messagebox.showinfo(t("dlg_batch_title"), t("msg_batch_noparams"))
@@ -2221,7 +2488,7 @@ class ProgramTab:
         used = {o.get("name") for o in ops if o.get("name")}
         clones = []
         for i in targets:
-            cl = copy.deepcopy(ops[i])
+            cl = pass_lock.without_lock(ops[i])   # a copy is an untested row
             if cl.get("name"):
                 cl["name"] = next_copy_name(cl["name"], used)
                 used.add(cl["name"])
@@ -2271,6 +2538,10 @@ class ProgramTab:
         m.add_command(label=t("ctx_rename"), command=self.rename_op, state=has)
         m.add_command(label=t("btn_copy_op"), command=self.copy_ops, state=has)
         m.add_command(label=t("btn_toggle_op"), command=self.toggle_op_enabled, state=has)
+        _sel_idx = [int(r) for r in self.tree_ops.selection() if str(r).isdigit()]
+        _all_locked = bool(_sel_idx) and len(self._locked_rows(_sel_idx)) == len(_sel_idx)
+        m.add_command(label=(t("ctx_unlock")) if _all_locked else (LOCK_GLYPH + " " + t("ctx_lock")),
+                      command=self.toggle_lock, state=has)
         m.add_command(label=t("ctx_reset_factory"), command=self.reset_op_to_factory, state=has)
         m.add_separator()
         m.add_command(label=t("btn_continue_prev"), command=self.continue_from_previous, state=has)
@@ -2350,6 +2621,11 @@ class ProgramTab:
             pass
 
     def on_op_select(self, event, _flush=True):
+        self._build_op_editor(event, _flush)
+        if not getattr(self, "_in_bulk_flush", False):
+            self._apply_lock_readonly()
+
+    def _build_op_editor(self, event, _flush=True):
         # Re-entrant calls DURING a bulk flush (a rebuild=True field saver calls
         # on_op_select to refresh dependent fields) would rebuild the OUTGOING op's
         # editor and re-render the 3D scene for nothing — the flush is immediately
@@ -2414,7 +2690,7 @@ class ProgramTab:
 
         # Save as Default button
         def _save_preset(_op=op, _type=op_type):
-            preset = {k: v for k, v in _op.items() if k != "type"}
+            preset = {k: v for k, v in _op.items() if k not in ("type", pass_lock.LOCK_KEY)}
             if "op_presets" not in self.app.params:
                 self.app.params["op_presets"] = {}
             self.app.params["op_presets"][_type] = preset
@@ -4992,6 +5268,8 @@ class ProgramTab:
         if op.get("type") in _NO_PASS_OP_TYPES:
             messagebox.showinfo(t("msg_reach_title"), t("msg_reach_badtype"))
             return
+        if self._refuse_if_locked([idx], t("msg_reach_title")):
+            return
         R = float(self.app.params.get("blank_radius", 0.0) or 0.0)
         if R <= 0:
             messagebox.showinfo(t("msg_reach_title"), t("msg_reach_noblank"))
@@ -5050,6 +5328,8 @@ class ProgramTab:
         if op.get("type") in _NO_PASS_OP_TYPES:
             messagebox.showinfo(t("msg_angle_title"), t("msg_reach_badtype"))
             return
+        if self._refuse_if_locked([idx], t("msg_angle_title")):
+            return
         if op.get("pass_angle") in (None, ""):
             messagebox.showinfo(t("msg_angle_title"), t("msg_angle_nopassangle"))
             return
@@ -5107,6 +5387,8 @@ class ProgramTab:
         if ops[idx].get("type") in _NO_PASS_OP_TYPES:
             messagebox.showinfo(t("pt_title_short"), t("msg_reach_badtype"))
             return
+        # A locked row opens VIEW-ONLY (PassTableDialog._locked): reading a
+        # value is allowed, writing — including the #106 pin lift — is not.
         from ui.dialogs.pass_table import PassTableDialog
         # Tracked so edits to the operation behind it keep the table in step
         # (_refresh_open_pass_table). The dialog clears this on destroy.
@@ -5165,6 +5447,8 @@ class ProgramTab:
         if op.get("type") in _NO_PASS_OP_TYPES:
             messagebox.showinfo(t("msg_split_title"), t("msg_split_badtype"))
             return
+        if self._refuse_if_locked([idx], t("msg_split_title")):
+            return
         if int(op.get("count", 1)) < 2:
             messagebox.showinfo(t("msg_split_title"), t("msg_split_toosmall"))
             return
@@ -5220,6 +5504,8 @@ class ProgramTab:
         targets = self._unite_targets()
         if not targets:
             messagebox.showinfo(t("msg_unite_title"), t("msg_unite_badsel"))
+            return
+        if self._refuse_if_locked(targets, t("msg_unite_title")):
             return
         ops = self.app.params.get("operations", [])
         children = [ops[i] for i in targets]
@@ -5323,6 +5609,8 @@ class ProgramTab:
         ops = self.app.params.get("operations", [])
         if idx <= 0 or idx >= len(ops):
             messagebox.showinfo(t("msg_continue_title"), t("msg_continue_nofirst"))
+            return
+        if self._refuse_if_locked([idx], t("msg_continue_title")):
             return
         prev, cur = ops[idx - 1], ops[idx]
         # #100 D12: a pass that ends at a waypoint has no P3, so "where the
@@ -5469,6 +5757,8 @@ class ProgramTab:
         if idx >= len(ops):
             return
         old = ops[idx]
+        if self._refuse_if_locked([idx], t("ctx_reset_factory")):
+            return
         if not messagebox.askyesno(t("ctx_reset_factory"),
                                    t("msg_reset_factory_confirm")):
             return

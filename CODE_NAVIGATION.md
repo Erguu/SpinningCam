@@ -732,6 +732,61 @@ ikisi de `ptab.on_op_select(None, _flush=False)` çağırır. Yoksa editörün T
 değişkenleri eski sayıyı tutar ve bir sonraki focus-out taşımanın üzerine bayat
 değeri yazar — bkz. `helpers_ui` GOTCHA'sı (bölüm 16).
 
+### 23d. Pas KİLİDİ (satır kilidi) — 2026-10-16
+
+**Sorun (kullanıcı):** PLC auto-tune TEK toleransı TÜM programın satır
+bütçesinden seçer → satırların yarısını kapatınca kalanlar daha çok nokta alır,
+eğrileri değişir. Test edilmiş pas sonradan değişiyordu. Test §1 bunu gerçek
+programda GÖSTERİYOR (6 satır kapatınca 6 test satırından 5'i değişti).
+
+| Ne | Dosya | Fonksiyon |
+|----|-------|-----------|
+| Saf mantık (kilitle/aç/eskime kontrolü) | `pass_lock.py` | `lock_ops`, `unlock_ops`, `check_program`, `apply_to_paths`, `emit_op`, `changed_settings` |
+| Motor kancası (SADECE `for_recipe`) | `path_generator.py` | `generate_gcode`: `paths_to_use` sonrası `apply_to_paths`; op döngüsünde `emit_op`; Nokta'da donmuş hedef |
+| Nokta hedefleri (emit etmeden) | `path_generator.py` | `current_point_targets(params)` |
+| Liste sütunu ⚿/⚠ (gri/amber satır), sağ-tık Kilitle, salt-okunur editör, arka plan kilidi | `ui/tabs/program_tab.py` | `toggle_lock` → `_start_lock_worker` (thread + `_calc_running` tutulur), `_lock_cell`, `_lock_reports` (önbellekli), `_apply_lock_readonly`, `_refuse_if_locked` (durum çubuğu notu, POP-UP YOK), `lock_why` |
+| Aktarım uyarısı (UYAR, ENGELLEME) | `ui/main_window.py` | `_confirm_stale_locks` (`export_scl_action` ad diyaloğundan önce) |
+
+**Kilit = `op["lock"]`**: `op` (ayarların kopyası), `paths` (reçeteye giden
+NOKTALAR — seyreltme SONRASI, MAKİNE X çerçevesi, post-processor ÖNCESİ),
+`point` (Nokta op'u), `tol`, `inputs` (sadece neden İSİMLENDİRMEK için).
+Kilit, SCL aktarımının ŞU AN göndereceğini dondurur (son hesap + auto-tune
+fit'i, `recipe_params`). Hesap sürerken/bekliyorken REDDEDİLİR.
+
+**Eskime ÖLÇÜLÜR, tahmin edilmez:** donmuş noktalar bugünkü tam çözünürlüklü
+pasın üzerinde mi (`SHAPE_TOL_MM` 0.01). Dayanak: seyreltilmiş her nokta tam
+yolun üzerindedir — 7 golden programda max sapma 0.0. Bu değişirse (seyreltme
+nokta İCAT ederse) kontrol sahte ⚠ verir → `_test_pass_lock.py` §3 düşer.
+
+**GOTCHA'lar:**
+- Pas SAYISI değişirse kilit UYGULANMAZ (sonraki pasların op eşlemesi kayardı);
+  canlı op + canlı paslar BİRLİKTE gider, ⚠ "kilit kullanılamaz" der.
+- `.nc` KİLİTLENMEZ (tam çözünürlük referansı). 3B görünüm HESAPLANAN pası
+  gösterir; 🔒 iken ikisi aynı pas.
+- Pas ↔ satır eşlemesi SATIR NUMARASIYLA: `_path_op_idx` (calculate_paths yazar,
+  `pass_lock.path_owners`). **KİMLİKLE (`_path_op_map` + `id`) DEĞİL:** pencerenin
+  hesabı params'ın DEEPCOPY'si üzerinde koşar (`main.py calculate_async`) → kimlik
+  hiç tutmaz. İlk sürüm böyleydi: sahada her pas satırı "atlandı", sadece Nokta
+  kilitlendi; canlı params'la hesaplayan testler hepsi geçti. Test §12 bunu kilitler.
+- Lock sütunu VERİ olarak SONDA (konumsal `values[3]` okuyan testler bozulmasın),
+  GÖRÜNÜMDE On'un yanında (`_display_order`).
+- Kopya / varsayılan / Kütüphane kaydı kilitsiz başlar (`without_lock`,
+  `ops_library.add_entry`). Satırı yeniden yazan eylemler kilitliyi reddeder:
+  pas tablosu (#106 pin taşıması!), Böl, Birleştir, Toplu, Fabrika, Reach⟲,
+  Açı⟲, Devam⤵. Aç/Kapat, taşı, sil, yeniden adlandır SERBEST.
+- **Kilit sütununa TIKLAMAK HİÇBİR ŞEY YAPMAZ** (sadece satırı seçer). İlk sürümde
+  tek tık kilitliyordu: sembol görünmüyordu, normal tıklamalar kilitledi/açtı,
+  seçimi yuttu (mavi vurgu yok) ve auto-tune fit'i UI thread'inde 4.3 s dondurdu
+  (saha, 80 satır). Kilitleme artık arka planda (`compute_locks`, paylaşılan
+  durumu GERİ OKUMAZ — `recipe_paths` yolları kendisi hesaplar).
+- 🔒 emoji'si Windows Tk'de soluk/küçük çiziliyor, renkli satırda kayboluyor →
+  `LOCK_GLYPH = "⚿"` (U+26BF, ekran görüntüsüyle doğrulandı).
+- Kilitli satırda Pas Tablosu SADECE GÖRÜNTÜLEME açılır (`PassTableDialog._locked`:
+  #106 pin taşıması YOK, Uygula/Pin kaldır/kuyruk/kırılma kapalı).
+- Kilitli satırın editöründe saver'lar SİLİNİR (`_active_entry_savers = []`) —
+  yoksa focus-out/flush donmuş satıra yazar ve satır anında ⚠ olur.
+Test: `_test_pass_lock.py` (26, motor), `_test_pass_lock_gui.py` (liste; pas tablosu KÜÇÜK programla — 80 satırlı fixture + MagicMock ui_root Tk'yi sonsuz döngüye sokar, test artefaktı).
+
 ### 24. Geliştiricilere Rapor Gönder (sorun paketi) — 2026-09-10
 
 Yardım ▸ Geliştiricilere Rapor Gönder… → tek `.zip`. **Gönderme YOK** —

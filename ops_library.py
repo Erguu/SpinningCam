@@ -56,7 +56,8 @@ def add_entry(entries, name, op, machine=""):
     entry = {
         "name": str(name),
         "type": op.get("type", "roughing"),
-        "params": copy.deepcopy(dict(op)),
+        # Never a lock: it describes one tested row in one program.
+        "params": copy.deepcopy({k: v for k, v in op.items() if k != "lock"}),
         "created": date.today().isoformat(),
         "machine": machine or "",
     }

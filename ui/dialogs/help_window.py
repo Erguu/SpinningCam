@@ -1083,6 +1083,36 @@ switching which ones are active. With several rows selected
 (Ctrl/Shift-click), On/Off switches ALL of them: if any is on, all
 go off; if all are off, all go on.
 
+LOCK ⚿ — keep a tested row exactly as it is. Right-click the row →
+Lock (several selected rows lock together). The ⚿ column shows which
+rows are locked; clicking it just selects the row. With PLC auto-tune
+on, locking takes a few seconds — the status bar says "Locking…"
+and the window stays usable. The program saves the exact points
+that row sends to the machine, and its settings. From then on
+NOTHING else changes that row: not switching other rows on or off,
+not PLC auto-tune, not another tolerance. Why: in PLC mode all
+passes share one line budget, so turning half the rows off used to
+give the other half more points and change their curves.
+- A locked row is greyed out in the list and cannot be edited, but
+  you can click it and read every value (the Pass Table opens view-
+  only). Unlock it first to change it: right-click → Unlock, or the
+  Unlock button above its fields.
+- Lock freezes what an SCL export would send right now (the last
+  calculation). Lock after you test, with the same rows on.
+- A row must be switched on and calculated to be locked.
+- The moves BETWEEN rows (retract, approach, tool change) are still
+  calculated, so they connect to whatever comes before and after.
+- ⚠ = locked but OUT OF DATE: unlocked, this row would now come out
+  different (mandrel, tool, blank, an earlier row, or its own
+  settings changed). The fields show why. Export still sends the
+  LOCKED pass and asks you first. Exception: if the pass COUNT
+  changed, the lock cannot be used and the new passes are sent.
+- The 3D view shows the calculated pass, not the locked one. When
+  the row shows ⚿ (not ⚠) the two are the same pass.
+- Copies, presets and Library entries start UNLOCKED.
+- Only the PLC recipe (SCL) is locked. The .nc file is the full-
+  resolution reference and is never locked.
+
 "Copy" duplicates the targeted operations (the ☑ ticks if any are
 set, otherwise the selected rows — same rule as Batch) and inserts
 the copies right below the last target, selected and ready to
@@ -2149,6 +2179,39 @@ listede tutup hangilerinin aktif olduğunu değiştirerek
 karşılaştırmak için kullanın. Birden fazla satır seçiliyken
 (Ctrl/Shift-tık) Aç/Kapat HEPSİNİ değiştirir: biri bile açıksa
 hepsi kapanır; hepsi kapalıysa hepsi açılır.
+
+KİLİT ⚿ — test edilmiş bir satırı olduğu gibi tut. Satıra sağ-tık →
+Kilitle (seçili birden fazla satır birlikte kilitlenir). ⚿ sütunu
+hangi satırların kilitli olduğunu gösterir; ona tıklamak sadece
+satırı seçer. PLC otomatik ayar açıksa kilitlemek birkaç saniye
+sürer — durum çubuğunda "Kilitleniyor…" yazar, pencere kullanılabilir
+kalır. Program o satırın
+makineye gönderdiği noktaları ve ayarlarını TAM olarak kaydeder.
+Bundan sonra o satırı BAŞKA HİÇBİR ŞEY değiştirmez: diğer satırları
+açıp kapatmak, PLC otomatik ayar, başka bir tolerans. Neden: PLC
+modunda tüm paslar tek bir satır bütçesini paylaşır; satırların
+yarısını kapatmak diğer yarısına daha çok nokta verip eğrilerini
+değiştiriyordu.
+- Kilitli satır listede gri görünür ve düzenlenemez, ama tıklayıp
+  her değeri okuyabilirsiniz (Pas Tablosu sadece görüntüleme
+  modunda açılır). Değiştirmek için önce kilidi açın: sağ-tık → Kilidi Aç
+  veya alanların üstündeki Kilidi Aç düğmesi.
+- Kilit, bir SCL aktarımının ŞU AN göndereceğini (son hesaplamayı)
+  dondurur. Testten sonra, aynı satırlar açıkken kilitleyin.
+- Kilitlemek için satır açık ve hesaplanmış olmalı.
+- Satırlar ARASI hareketler (geri çekilme, yaklaşma, takım
+  değişimi) hesaplanmaya devam eder; önceki ve sonraki satıra
+  bağlanırlar.
+- ⚠ = kilitli ama GÜNCEL DEĞİL: kilit açılsa bu satır şimdi farklı
+  çıkardı (mandrel, takım, sac, önceki bir satır veya kendi
+  ayarları değişti). Alanların üstünde nedeni yazar. Aktarım yine
+  KİLİTLİ pası gönderir ve önce size sorar. İstisna: pas SAYISI
+  değiştiyse kilit kullanılamaz ve yeni paslar gönderilir.
+- 3B görünüm hesaplanan pası gösterir, kilitli olanı değil. Satır
+  ⚿ gösteriyorsa (⚠ değil) ikisi aynı pastır.
+- Kopyalar, varsayılanlar ve Kütüphane kayıtları KİLİTSİZ başlar.
+- Sadece PLC reçetesi (SCL) kilitlenir. .nc dosyası tam
+  çözünürlüklü referanstır, asla kilitlenmez.
 
 "Kopyala" hedef operasyonları çoğaltır (☑ işaretleri varsa onlar,
 yoksa seçili satırlar — Toplu ile aynı kural) ve kopyaları son

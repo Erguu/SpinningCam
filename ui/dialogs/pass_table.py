@@ -22,6 +22,7 @@ import numpy as np
 import exit_breaks
 import exit_waypoints
 import single_pass_sync as _sps
+import pass_lock
 from i18n import t
 from path_generator import resolve_conformal
 from logger_config import logger
@@ -437,7 +438,11 @@ class PassTableDialog(tk.Toplevel):
         self.staged_op = {}       # {op_key: value}  (single-pass mode only)
         self._sync = _sps.applies(op)
         self._sync_notes = []
-        if self._sync:
+        # A locked row (pass_lock.py) opens VIEW-ONLY: the operator may want to
+        # read a value, but nothing here may write to it — not even the
+        # automatic pin lift, which is a real change to the row.
+        self._locked = pass_lock.is_locked(op)
+        if self._sync and not self._locked:
             self._lift_pins(op)
 
         self.title(t("pt_title").format(name=op.get("name") or op.get("type", "?"),
@@ -550,6 +555,16 @@ class PassTableDialog(tk.Toplevel):
                 self.btn_breaks.state(["disabled"])
         except Exception:
             pass
+
+        if self._locked:
+            self.title(self.title() + "   ⚿ " + t("lbl_view_only"))
+            for w in list(fill.winfo_children()) + list(bar.winfo_children()):
+                if w.winfo_class() in ("TButton", "TCombobox") and \
+                        str(w.cget("text")) not in (t("pt_btn_cancel"), t("pt_btn_refresh")):
+                    try:
+                        w.state(["disabled"])
+                    except tk.TclError:
+                        pass
 
         self.refresh()
         self.protocol("WM_DELETE_WINDOW", self._cancel)
@@ -704,7 +719,8 @@ class PassTableDialog(tk.Toplevel):
         if _n_staged:
             foot.append(t("pt_foot_staged").format(n=_n_staged))
         self.lbl_foot.config(text="   •   ".join(foot))
-        self.btn_apply.config(state="normal" if self._has_staged() else "disabled")
+        self.btn_apply.config(state="normal" if self._has_staged() and not self._locked
+                              else "disabled")
         self._draw_preview()
 
     # ── 2D preview (#89) ───────────────────────────────────────────────
@@ -887,6 +903,8 @@ class PassTableDialog(tk.Toplevel):
             logger.debug(f"pass-table explain skipped: {e}")
 
     def _on_double_click(self, event):
+        if self._locked:          # view-only: no cell editor on a locked row
+            return
         row = self.tree.identify_row(event.y)
         col = self.tree.identify_column(event.x)
         if not row:
@@ -989,6 +1007,8 @@ class PassTableDialog(tk.Toplevel):
         return True
 
     def _fill_set_all(self):
+        if self._locked:
+            return
         key = self._fill_map.get(self._fill_var.get())
         if not key or not self._fill_guard(key):
             return
@@ -1005,6 +1025,8 @@ class PassTableDialog(tk.Toplevel):
         self.refresh()
 
     def _fill_progressive(self):
+        if self._locked:
+            return
         key = self._fill_map.get(self._fill_var.get())
         if not key or not self._fill_guard(key):
             return
@@ -1032,7 +1054,7 @@ class PassTableDialog(tk.Toplevel):
     def _apply(self):
         """ONE undo snapshot; staged values → op['pass_edits'] / op fields; recalc."""
         op = self._op()
-        if op is None or not self._has_staged():
+        if op is None or not self._has_staged() or self._locked:
             return
         self.ptab._push_undo(t("pt_undo_label"))
         # #105 — single-pass mode stages OPERATION fields. Written first and in
@@ -1103,6 +1125,8 @@ class PassTableDialog(tk.Toplevel):
         stage a tail and then Cancel out of a window that already told him the
         points were accepted.
         """
+        if self._locked:
+            return
         op = self._op()
         if op is None:
             return
@@ -1174,6 +1198,8 @@ class PassTableDialog(tk.Toplevel):
         and staging it behind the pass table's [Apply] would let an operator
         cancel away changes a window has already accepted.
         """
+        if self._locked:
+            return
         op = self._op()
         if op is None:
             return
@@ -1256,6 +1282,8 @@ class PassTableDialog(tk.Toplevel):
     def _unpin_selected(self):
         """Remove pins (pass_edits) AND legacy hidden overrides for the selected
         passes. Immediate (button action) with its own undo snapshot."""
+        if self._locked:
+            return
         sel = self.tree.selection()
         if not sel:
             return

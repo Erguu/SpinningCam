@@ -5,6 +5,38 @@ Sorun çıkarsa buraya bak — hangi satır değişti, neden, ne bekleniyor.
 
 ---
 
+## 2026-10-16 — Pas kilidi (satır başına 🔒)
+
+**İstek (kullanıcı):** PLC modunda paslar tek satır bütçesini paylaşıyor; yarısını
+kapatınca kalanların nokta sayısı/eğrisi değişiyor → operatör test ettiği pasa
+güvenemiyor. CAM deterministik olmalı. Kullanıcı tasarımı: her satır tipine
+(Nokta dahil) kilit, listede kilit sütunu, kilitli satırı program değiştiremez.
+Eskimiş kilit: **uyar ama aktarıma izin ver** (kullanıcı kararı).
+
+**Ne yapıldı:** yeni `pass_lock.py`; `generate_gcode(for_recipe=True)` kilitli
+satırın DONMUŞ noktalarını + ayarlarını kullanır; program listesinde 🔒/⚠
+sütunu (⚿, gri satır; eskimiş = ⚠ amber), sağ-tık Kilitle/Kilidi Aç, salt-okunur
+editör + açıklama bandı, salt-okunur pas tablosu; SCL aktarımında eskimiş kilit
+sorusu. Ayrıntı: `CODE_NAVIGATION.md` §23d.
+
+**Aynı gece saha düzeltmeleri (kullanıcı denedi):** (1) kilit hücresine tek tık
+kilitliyordu + 🔒 görünmüyordu → normal tıklamalar kilitledi, seçimi yuttu, auto-tune
+fit'i UI'ı 4.3 s dondurdu. Şimdi: hücre tıklanamaz, kilit arka planda, ⚿, pop-up yerine
+durum çubuğu. (2) "sadece Nokta kilitleniyor": pas↔satır eşlemesi kimlikle yapılıyordu,
+pencere hesabı params KOPYASINDA koşuyor → artık `_path_op_idx` (satır no). Test §12.
+
+**Ölçüldü:** gerçek "bundan devam" programında kilitsiz 6 satır kapatınca 6
+test satırından 5'i değişti; kilitliyle 6/6 aynı (kapalıyken de, geri açınca
+da). 7 golden programda tüm satırları kilitleyip her satıra tıklamak: hiçbir
+satır yazılmadı, hiçbiri eskimiş görünmedi. Kilit yoksa reçete bayt-aynı
+(golden testi geçti). Tam süit 117/118; düşen `_test_zero_rapids.py` bu
+değişiklikten ÖNCE de düşüyordu (canlı saha klasöründeki 210926/280926).
+
+**Geri alma:** `path_generator.py`'deki üç `_pl` bloğunu sil → kilit tamamen
+etkisiz (op'lardaki `lock` anahtarı zararsız veri olarak kalır).
+
+---
+
 > **v1.039 = aşağıdaki 2026-10-12 girdisi** (başlangıç çökmesi + kendini onarma).
 > Operatöre görünen kısmı `changelog.py`'deki `"1.039"` girdisi. Branch
 > `feature/mandrel-end-link`, MERGE YOK, EXE YOK.

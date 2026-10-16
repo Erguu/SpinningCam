@@ -1312,6 +1312,38 @@ class SpinningCamWindow(tk.Tk):
             logger.error(f"Orphan-command check failed, exporting unchanged: {e}")
             return self.app.params
 
+    def _confirm_stale_locks(self, params):
+        """Warn about locked rows that are out of date. True = go on exporting.
+
+        Never blocks on its own: the operator chose "warn but allow" — the
+        locked pass is what they tested, and they decide whether it still is.
+        A failing check must not be the reason an export fails.
+        """
+        try:
+            import pass_lock
+            ops = params.get("operations") or []
+            reps = pass_lock.check_program(self.app.path_gen, params)
+            ui = getattr(self, "ui_program", None)
+            rows = []
+            for i, rep in sorted(reps.items()):
+                if not rep.get("stale"):
+                    continue
+                op = ops[i]
+                name = op.get("name") or str(op.get("type", "?")).upper()
+                why = ui.lock_why(op, rep) if ui is not None else []
+                rows.append(f"#{i + 1} {name}\n   " + "\n   ".join(why))
+            if not rows:
+                return True
+            listing = "\n".join(rows[:8])
+            if len(rows) > 8:
+                listing += f"\n… +{len(rows) - 8}"
+            return messagebox.askyesno(t("msg_lock_stale_title"),
+                                       t("msg_lock_stale_export").format(list=listing),
+                                       icon="warning")
+        except Exception as e:
+            logger.error(f"Pass lock check failed, exporting unchanged: {e}")
+            return True
+
     def _blocked_by_missing_tools(self):
         """Refuse to export when an operation uses a tool this computer doesn't have.
 
@@ -1593,6 +1625,11 @@ class SpinningCamWindow(tk.Tk):
         if hasattr(self, 'ui_machine'):
             self.ui_machine.sync_params()
 
+        # A lock being computed in the background is reading the same toolpaths.
+        if getattr(getattr(self, "ui_program", None), "_locking", False):
+            self.lbl_info.config(text=t("status_locking"), fg="#ffb020")
+            return
+
         # A tool this computer does not have means an un-syncable roller reach in
         # the recipe — refuse before the name/layout dialogs, like the turret check.
         if self._blocked_by_missing_tools():
@@ -1667,6 +1704,12 @@ class SpinningCamWindow(tk.Tk):
                                          _tt_msg[len("TOOL_TABLE:"):])
                     return
                 raise
+
+        # Pass lock: an out-of-date locked row WARNS, export stays allowed
+        # (user decision 2026-10-16). Asked before the name dialogs, like the
+        # other checks above, so a "no" costs the operator nothing.
+        if not self._confirm_stale_locks(_xp):
+            return
 
         db_name = simpledialog.askstring(
             t("dlg_db_name_title"),

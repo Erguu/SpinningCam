@@ -902,6 +902,7 @@ class PathGenerator:
         self.last_tilt_angles = None       # per-path tilt arrays (tilt_arm machines) or None
         self.last_kinematic_warnings = []  # reachability issues from last G-code generation
         self._path_op_map = []             # toolpath index → op dict (parallel to last_calculated_paths)
+        self._path_op_idx = []             # toolpath index → op ROW index (same length; see pass_lock)
         self.last_op_end_z = {}            # op-index → CAM Z the op's last forming pass reaches (incl. p2_z_extend)
         self.last_blank_edge = []          # per forming pass: (contact_z, edge_radius) — see calculate_paths
         self.last_tool_change_warnings = []  # custom tool-change points near the turret swing envelope
@@ -1060,6 +1061,11 @@ class PathGenerator:
         self.last_exit_verbatim = set()  # #100: path indices whose exit tail is the operator's own points
         self.last_exit_break_counts = {}  # #102: path index → break count on its exit leg
         self._path_op_map = []  # toolpath index → op dict, synced as paths are appended
+        # Toolpath index → op ROW index. The dicts above are NOT the window's
+        # rows: the async calc runs on a deepcopy of params (main.py
+        # calculate_async), so identity never matches there. pass_lock maps by
+        # this instead (2026-10-16: pass locks silently skipped every pass).
+        self._path_op_idx = []
         self.last_op_end_z = {}  # op-index → CAM Z the op's last forming pass actually reaches
         self.last_blank_edge = []  # (contact_z, edge_radius) per forming pass — 3D blank-edge overlay
         self.last_op_reach = {}       # op-index → exit reach magnitude of last forming pass (#61)
@@ -1353,6 +1359,7 @@ class PathGenerator:
 
                 while len(self._path_op_map) < len(toolpaths):
                     self._path_op_map.append(op)
+                    self._path_op_idx.append(op_index)
                 # Cutting/bending "reach" is where the feed line ends.
                 self.last_op_end_z[op_index] = end_z
                 global_pass_idx += 1
@@ -2282,6 +2289,7 @@ class PathGenerator:
                 # this pass (forward + optional back pass), whatever the branch.
                 while len(self._path_op_map) < len(toolpaths):
                     self._path_op_map.append(op)
+                    self._path_op_idx.append(op_index)
                 global_pass_idx += 1
 
         # [NEW] Final Return to Home
@@ -4045,6 +4053,17 @@ class PathGenerator:
             )
         else:
             paths_to_use = self.last_calculated_paths
+        # Pass lock (pass_lock.py): a locked operation sends its FROZEN points,
+        # whatever the tolerance or the rest of the program says now. Recipe
+        # path only — the .nc stays the full-resolution reference. With no lock
+        # in the program this is the same list, so every unlocked recipe is
+        # byte-identical to before.
+        import pass_lock as _pl
+        _ops_for_lock = self._ensure_ops_dict(params)
+        self.last_lock_applied = {}
+        if for_recipe and any(_pl.is_locked(o) for o in _ops_for_lock):
+            paths_to_use, self.last_lock_applied = _pl.apply_to_paths(
+                paths_to_use, _pl.path_owners(self), _ops_for_lock)
         # Remember what PLC mode emitted so the auto-tune / clearance guard can
         # measure the exact chords the machine will run.
         self.last_plc_paths = paths_to_use
@@ -4277,7 +4296,12 @@ class PathGenerator:
         # --- OPERATION BASED LOOP ---
         for op_idx, op in enumerate(operations):
             if not op.get("enabled", True): continue
-            
+            # A locked row runs on the settings it was tested with (feeds, tool,
+            # count...) — but only when its frozen passes are really used, so
+            # settings and points always come from the same moment.
+            if for_recipe and _pl.lock_applies(op, _pl.path_owners(self), operations):
+                op = _pl.emit_op(op)
+
             count = int(op.get("count", 1))
             op_tool = op.get("tool_id", "T0101")
             op_type = op.get("type", "Process").upper()
@@ -4411,6 +4435,8 @@ class PathGenerator:
                     mandrel_mgr=getattr(self, "last_mandrel_mgr", None),
                     prev_end=_pt_prev,
                     home_pt=np.array([home_x, 0.0, home_z]))
+                if for_recipe and _pl.is_locked(op) and op[_pl.LOCK_KEY].get("point") is not None:
+                    _pt = np.asarray(op[_pl.LOCK_KEY]["point"], dtype=float)
                 _pt_x_m, _pt_z_m = _xf_pt(float(_pt[0]), float(_pt[2]))
                 _pt_motion = resolve_point_motion(op)
                 _pt_rapid, _pt_feed = resolve_point_feed(op, params)
@@ -5091,6 +5117,38 @@ class PathGenerator:
             result_pts.append(half2[local_idx])
 
         return np.array(result_pts)
+
+    def current_point_targets(self, params):
+        """{op index: (x, y, z)} — where each enabled Point op goes NOW.
+
+        The same resolution generate_gcode makes (emitter frame: center_x=None,
+        anchored on the previous pass's forming end), without emitting anything.
+        pass_lock freezes this for a Point and compares against it later. The
+        previous pass end is read from the full-resolution path: thinning always
+        keeps a pass's last point, so it is the point the emitter reads.
+        """
+        ops = self._ensure_ops_dict(params)
+        side = 1.0 if params.get("roller_positive_x_side", True) else -1.0
+        home = np.array([params.get("home_x", 300.0), 0.0, params.get("home_z", 150.0)])
+        import pass_lock as _pl
+        counts = {k: len(v) for k, v in _pl.op_path_indices(_pl.path_owners(self), ops).items()}
+        paths = self.last_calculated_paths or []
+        out = {}
+        gidx = 0
+        for i, op in enumerate(ops):
+            if not op.get("enabled", True):
+                continue
+            if op.get("type") == "point":
+                prev = (np.asarray(paths[gidx - 1][-1], dtype=float)
+                        if 0 < gidx <= len(paths) else None)
+                pt = resolve_point_target(
+                    op, center_x=None, side=side, params=params,
+                    mandrel_mgr=getattr(self, "last_mandrel_mgr", None),
+                    prev_end=prev, home_pt=home)
+                out[i] = tuple(float(c) for c in np.asarray(pt, dtype=float)[:3])
+            else:
+                gidx += counts.get(i, 0)
+        return out
 
     def decimate_all_paths(self, tolerance, exit_tolerance, center_x, params=None):
         """Return decimated copies of last_calculated_paths using the same
