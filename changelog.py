@@ -17,6 +17,37 @@ characters (▸ ▦ ☑ are fine) — Tk 8.6 mishandles emoji such as 📍.
 """
 
 CHANGELOG = {
+    "1.040": [
+        ("Lock a tested operation: it never changes again",
+         "In PLC mode all passes share one line budget, so switching other "
+         "operations off or on used to change the curves of the ones you had "
+         "already tested. A locked operation always sends exactly the points "
+         "and settings it had when you locked it, whatever else changes. The "
+         "⚿ column shows locked rows; they are greyed out and cannot be edited, "
+         "but you can still click them and read every value.",
+         "Program List ▸ right-click an operation ▸ Lock"),
+        ("⚠ = locked, but out of date",
+         "If something it depends on changed (mandrel, tool, blank, an earlier "
+         "operation), the row turns amber and the fields say why. Export still "
+         "sends the locked passes, and asks you first.",
+         "Program List ▸ ⚿ column"),
+        ("Batch can change every field",
+         "Not only numbers any more: on/off boxes and choices too (direction, "
+         "pass shape, tool, retract order…), and Point operations. The fields "
+         "ticked \"Batch\" in Customize View are listed first. Choosing a tool "
+         "also sets each row's roller radius. Locked rows are never changed.",
+         "Program List ▸ select rows ▸ right-click ▸ Batch…"),
+        ("Change all selected operations at once",
+         "Select several rows and switch on \"Change all selected\" above the "
+         "fields. The field area gets an orange border, and a change you make "
+         "is copied to every selected row that has that field — only the field "
+         "you changed. One Ctrl+Z takes it all back. Off by default.",
+         "Program List ▸ select several rows ▸ Change all selected"),
+        ("Faster program list",
+         "Editing a field or clicking a row is quicker on long programs (the "
+         "list refresh went from 27 to 10 ms on a 172-row program).",
+         "Nothing to switch on"),
+    ],
     "1.039": [
         ("Fixed: the program crashed on start with reverse passes",
          "When a reverse pass was switched on and its passes were higher than "

@@ -81,6 +81,10 @@ etkisiz (op'lardaki `lock` anahtarı zararsız veri olarak kalır).
 
 ---
 
+> **v1.040 = aşağıdaki üç 2026-10-16 girdisi** (pas kilidi, Toplu = her alan + hızlı
+> toplu, check-up düzeltmeleri). Operatöre görünen kısmı `changelog.py`'deki `"1.040"`
+> girdisi. Branch `feature/mandrel-end-link`, MERGE YOK, EXE YOK, push YOK.
+
 > **v1.039 = aşağıdaki 2026-10-12 girdisi** (başlangıç çökmesi + kendini onarma).
 > Operatöre görünen kısmı `changelog.py`'deki `"1.039"` girdisi. Branch
 > `feature/mandrel-end-link`, MERGE YOK, EXE YOK.
