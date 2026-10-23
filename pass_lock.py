@@ -324,6 +324,57 @@ def lock_ops(path_gen, params, indices):
     return sorted(locks), skipped
 
 
+def relock_for_new_model(path_gen, params, indices):
+    """Re-take the locks at `indices` from the CURRENT calculation, which must
+    already be on the new mandrel. -> (relocked, unlocked) index lists.
+
+    User decision 2026-10-24: on a new STEP the operator may let a locked row's
+    passes follow the new mandrel surface (its clearance) while everything the
+    row was tested with stays: its settings (they are locked, so unchanged) and
+    its PLC tolerance. Without this a locked row sends the OLD model's points.
+
+    The tested tolerance is reused when the lock has one and PLC mode is on, so
+    auto-tune does not refit it from the new program's line budget. A row that
+    cannot be recalculated now — switched off, or nothing to freeze — is
+    UNLOCKED rather than left sending the old model's points.
+    """
+    ops = params.get("operations") or []
+    todo = [i for i in indices if 0 <= i < len(ops) and is_locked(ops[i])]
+    on = [i for i in todo if ops[i].get("enabled", True)]
+    # The rows to re-take must not swap their own OLD points back in
+    # (recipe_paths applies every existing lock).
+    view_ops = list(ops)
+    for i in on:
+        view_ops[i] = without_lock(ops[i])
+    view = dict(params)
+    view["operations"] = view_ops
+
+    groups = {}
+    for i in on:
+        tol = ops[i][LOCK_KEY].get("tol") if view.get("plc_mode") else None
+        groups.setdefault(tol, []).append(i)
+    locks = {}
+    for tol, idxs in groups.items():
+        v = view
+        if tol is not None:
+            v = dict(view)
+            v["plc_tolerance"] = float(tol)
+            if v.get("plc_auto_tune"):
+                v["plc_exit_tolerance"] = float(tol)   # what the fit had set
+            v["plc_auto_tune"] = False                 # keep the tested value
+        got, _ = compute_locks(path_gen, v, idxs)
+        locks.update(got)
+
+    unlocked = []
+    for i in todo:
+        if i in locks:
+            ops[i][LOCK_KEY] = locks[i]
+        else:
+            ops[i].pop(LOCK_KEY, None)
+            unlocked.append(i)
+    return sorted(locks), unlocked
+
+
 def unlock_ops(ops, indices):
     """Remove the lock from the operations at `indices`. Returns those changed."""
     out = []

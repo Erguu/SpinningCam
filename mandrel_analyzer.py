@@ -30,8 +30,11 @@ class MandrelManager:
         self.profile_r = np.array([60.0, 10.0])
         
         # Ayarlar
-        self.mesh_deflection = 0.1    
-        self.scan_resolution = 0.5    
+        self.mesh_deflection = 0.1
+        self.scan_resolution = 0.5
+
+        # Inputs of the last finished update_geometry (see _geometry_key).
+        self._geo_key = None
 
     def set_quality_params(self, mesh_quality: float, scan_res: float) -> None:
         self.mesh_deflection = mesh_quality
@@ -60,9 +63,36 @@ class MandrelManager:
         if bbox.IsVoid(): return None
         return bbox.Get() 
 
+    def _geometry_key(self, rot_x, rot_y, rot_z, offset_x, offset_z):
+        """Everything update_geometry's result depends on.
+
+        The shape is compared by IDENTITY and the key holds a reference to it,
+        so a replaced shape (new STEP, default cone, a test assigning raw_shape)
+        can never be mistaken for the old one — the old object cannot be freed
+        and its id reused while the key keeps it alive.
+        """
+        return (self.raw_shape, float(rot_x), float(rot_y), float(rot_z),
+                float(offset_x), float(offset_z),
+                float(self.scan_resolution), float(self.mesh_deflection))
+
+    def geometry_would_change(self, rot_x, rot_y, rot_z, offset_x, offset_z) -> bool:
+        """True when update_geometry with these inputs would re-measure, i.e.
+        replace the profile a running path calculation may be reading."""
+        k = self._geo_key
+        new = self._geometry_key(rot_x, rot_y, rot_z, offset_x, offset_z)
+        return k is None or k[0] is not new[0] or k[1:] != new[1:]
+
     def update_geometry(self, rot_x: float, rot_y: float, rot_z: float, offset_x: float, offset_z: float) -> None:
         if not self.raw_shape: return
-        
+        # Measuring takes 2-6 s on the shop's mandrels (ray scan of every Z
+        # slice) and used to run again on every full scene update — twice per
+        # STEP load and on every Blank radius / Mandrel X/Z slider edit — with
+        # identical inputs. Same inputs give the same result, so skip it then.
+        # Measured equal by _test_mandrel_geometry_cache.py (2026-10-24).
+        if not self.geometry_would_change(rot_x, rot_y, rot_z, offset_x, offset_z):
+            return
+        self._geo_key = None          # a failure midway must not look finished
+
         # 1. Merkezle
         bbox = self.get_shape_bounds(self.raw_shape)
         if not bbox: return
@@ -111,6 +141,7 @@ class MandrelManager:
             self._cache_mandrel_profile(fz_min, fz_max, offset_x)
             self.props["br"] = self.get_radius_fast(fz_min + 0.1)
             self.props["tr"] = self.get_radius_fast(fz_max - 0.1)
+            self._geo_key = self._geometry_key(rot_x, rot_y, rot_z, offset_x, offset_z)
 
     # Fine-scan angles: 72 rays, 5° step → chord error R*(1-cos(2.5°)) ≈ 0.001*R ≈ 0.06mm at R=60.
     _SCAN_ANGLES = np.linspace(0, 2 * math.pi, 72, endpoint=False)

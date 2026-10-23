@@ -273,6 +273,15 @@ diyaloğuyla sessizce çelişebilecek ikinci bir dönüşüm yolu doğardı.
 | Mandrel analizi (profil, radius) | `mandrel_analyzer.py` | `MandrelManager` sınıfı |
 | Shell mesh üretimi | `mandrel_analyzer.py` | `generate_shell_mesh()` |
 | STEP prompt (UI) | `ui/main_window.py` | `load_step_prompt()` satır 321 |
+| "Lütfen bekleyin" + başarı/hata kutusu, girdi kilidi (2026-10-24) | `ui/main_window.py` | `load_step_with_wait()`; model adı: `refresh_model_name()` (başlık + `lbl_model`) |
+| Model değişirken arka plan hesabını bekle + sonucunu at (yarış düzeltmesi) | `main.py` | `discard_background_calc()`, `_calc_gen`; atma: `program_tab._poll_calc_queue` |
+| Kilitli satırlar + yeni model: soru penceresi | `ui/dialogs/model_change_locks_dialog.py` | `ask()`; uygulama `main_window._locks_after_model_change()` |
+| Kilitli satırı yeni modelde yeniden kilitle (test edilen tolerans korunur) | `pass_lock.py` | `relock_for_new_model()`; testler `_test_relock_new_model.py`, `_test_step_load_race.py` |
+| **Sac yarıçapı** kaynağı (Elle / Önerilen = br×1.1), STEP yükleme ARTIK TAHMİN YAZMAZ | `main.py` | `apply_blank_radius_mode()`, `suggested_blank_radius()`; anahtarlar `blank_radius_mode`, `blank_radius_manual`; motor hâlâ yalnız `blank_radius` okur; göç `config_schema.migrate_blank_radius_mode` (eski = Elle) |
+| Sac yarıçapı UI + "paslar şununla hesaplandı" satırı | `ui/tabs/process_tab.py` | `_build_sheet_radius()`, `refresh_sheet_radius()`; kayıt `app.calc_blank_used` |
+| .ssp'nin STEP'i bu PC'de yok → sor; yüklenemezse `project_step_expected` | `main.py` `load_project(on_missing_step=)` + `main_window._ask_missing_step()` |
+| Op başına kullanılan blank yarıçapı + blank takip reach'i (MOTORUN kaydı, yol üretmez) | `path_generator.py` `last_op_follow` | gösterim `program_tab.refresh_follow_info()` (Reach kutusu "oto a→b" + alt satır); test `_test_follow_record.py`. Eski "oto" UI tahmini (`_blank_reach_values`) artık yalnız Doldur⟲ ve takip-açma reddi için |
+| Mandrel ölçüm önbelleği (aynı girdi → 2–6 s ölçüm atlanır) | `mandrel_analyzer.py` | `_geometry_key()`, `geometry_would_change()`; test `_test_mandrel_geometry_cache.py` |
 
 ### 7. 3D sahne güncelleme
 | Ne | Dosya | Satır/Fonksiyon |

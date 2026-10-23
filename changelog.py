@@ -17,6 +17,53 @@ characters (▸ ▦ ☑ are fine) — Tk 8.6 mishandles emoji such as 📍.
 """
 
 CHANGELOG = {
+    "1.041": [
+        ("Fixed: passes sometimes stayed on the old model after loading a new STEP",
+         "If a model was loaded while the passes were still being calculated, "
+         "some passes could stay on the old model, or the old result was shown "
+         "over the new one. Loading now waits for that calculation and throws "
+         "its result away.",
+         "Process & Visual ▸ LOAD MODEL (.STEP)"),
+        ("Loading a model shows a \"please wait\" window, then the result",
+         "Nothing can be clicked while it loads. Afterwards a box says \"Model "
+         "loaded\" with its height and base radius (check it is the right part), "
+         "or \"Model NOT loaded\" and why. The loaded model's name is always "
+         "shown in the title bar and at the bottom right.",
+         "Process & Visual ▸ LOAD MODEL (.STEP)"),
+        ("Blank radius: your value, or the suggested one",
+         "Loading a model no longer changes the blank radius by itself. Type "
+         "your real blank radius (Manual, kept in the program) or choose the "
+         "suggested value. A line shows which value the passes were really "
+         "calculated with. Older programs open with their own value, so their "
+         "passes stay exactly the same.",
+         "Process & Visual ▸ Blank radius (under LOAD MODEL)"),
+        ("See the blank radius and reach a follow-blank row really used",
+         "Rows with \"Reach follows blank\" now show the blank radius they were "
+         "calculated for and the reach each pass got, straight from the "
+         "calculation.",
+         "Program List ▸ select a row ▸ under Reach"),
+        ("Warning: follow-blank rows that use their manual reach",
+         "When the blank is used up, such a row quietly uses its hidden manual "
+         "Reach. The status bar and a warning now list these rows. Many older "
+         "programs have them — they ran this way before too.",
+         "Shown after Calculate"),
+        ("Locked rows and a new model",
+         "Loading a different model with locked rows asks first: move the "
+         "locked passes onto the new mandrel and lock them again (settings and "
+         "PLC tolerance stay as tested), unlock them, or cancel.",
+         "Process & Visual ▸ LOAD MODEL (.STEP)"),
+        ("Opening a program whose model is not on this PC",
+         "Nothing is opened until you select the model: its name is shown and "
+         "filled in. Cancel, or a model that cannot be read, leaves the program "
+         "on screen as it was.",
+         "File ▸ Open Project"),
+        ("Faster: the mandrel is measured only when it changes",
+         "Changing the blank radius, Blank Z or the mandrel position no longer "
+         "re-measures the mandrel (1-6 s each time), and loading a model "
+         "measures it once instead of twice.",
+         "Nothing to switch on"),
+        ("\"Blank\" everywhere instead of \"sheet\"",),
+    ],
     "1.040": [
         ("Lock a tested operation: it never changes again",
          "In PLC mode all passes share one line budget, so switching other "

@@ -2110,6 +2110,11 @@ class ProgramTab:
         # not hand its lock to whichever row now sits at that number.
         _rows = {i: ops_now[i] for i in todo if 0 <= i < len(ops_now)}
         th = threading.Thread(target=_work, daemon=True)
+        # Registered like a calculation: a model change (main.py
+        # discard_background_calc) waits for it and bumps _calc_gen, and then a
+        # lock taken from the OLD model's passes is thrown away below.
+        _gen = self.app._calc_gen
+        self.app._calc_thread = th
         th.start()
 
         def _poll():
@@ -2119,6 +2124,10 @@ class ProgramTab:
             self.app._calc_running = False
             self._locking = False
             self.ui_root.config(cursor="")
+            if self.app._calc_gen != _gen:
+                self._lock_note(t("msg_lock_model_changed"))
+                self._after_lock_change()
+                return
             if "err" in box:
                 from logger_config import logger
                 logger.error(f"pass lock failed: {box['err']}")
@@ -2303,7 +2312,7 @@ class ProgramTab:
     def _poll_calc_queue(self):
         """Poll the background calculation queue every 50 ms; render when done."""
         try:
-            status, result = self.app._calc_queue.get_nowait()
+            status, result, gen = self.app._calc_queue.get_nowait()
         except Exception:
             # Not done yet — check again in 50 ms
             self.frame.after(50, self._poll_calc_queue)
@@ -2311,8 +2320,19 @@ class ProgramTab:
 
         self.app._calc_running = False
 
+        if gen != self.app._calc_gen:
+            # Started before a model change (main.py discard_background_calc):
+            # its passes belong to the old model — never draw them.
+            from logger_config import logger
+            logger.info("Discarded a path calculation started before the model changed")
+            self.btn_qcalc.config(state="normal", text=t("btn_q_calculate"))
+            self.ui_root.config(cursor="")
+            self.ui_root.lbl_info.config(text=t("status_ready"), fg="#ddd")
+            return
+
         if status == "ok":
             self.app._pending_paths = result
+            self.app.calc_blank_used = getattr(self.app, "_calc_blank_pending", None)
             try:
                 self.app.update_scene("paths", use_cached_paths=True)
             except Exception as e:
@@ -2335,6 +2355,8 @@ class ProgramTab:
             self.ui_root.refresh_retract_motion_status()
             self.ui_root.refresh_point_status()
             try: self.ui_root.ui_process.refresh_process_time()
+            except Exception: pass
+            try: self.ui_root.ui_process.refresh_sheet_radius()
             except Exception: pass
         else:
             self.ui_root.lbl_info.config(text=t("status_ready"), fg="#ddd")
@@ -3812,7 +3834,7 @@ class ProgramTab:
                                  tooltip="Çıkış noktasının (P3) temas noktasından X eksenindeki uzaklığı (mm). "
                                          "P1 X'ten bağımsız olarak ayarlanabilir. "
                                          "Default: boş = P1 X değeri kullanılır.\n"
-                                         "AÇISAL modda Reach doluysa (veya sac takibi açıksa) motor bu "
+                                         "AÇISAL modda Reach doluysa (veya blank takibi açıksa) motor bu "
                                          "alanı KULLANMAZ → gri. Reach BOŞSA uzunluk hâlâ |p3|'ten gelir "
                                          "→ düzenlenebilir kalır.")
             self._add_prop_entry(idx, "p3_z", t("lbl_p3z"), op, is_float=True,
@@ -3820,7 +3842,7 @@ class ProgramTab:
                                  tooltip="Spline çıkış noktasının (P3) temas noktasından Z eksenindeki uzaklığı (mm). "
                                          "Negatif değer = rulo temas sonrası mandrel'in içine doğru ilerler (pas uzunluğu). "
                                          "Tipik: -10 ile -40 mm arası.\n"
-                                         "AÇISAL modda Reach doluysa (veya sac takibi açıksa) gri; "
+                                         "AÇISAL modda Reach doluysa (veya blank takibi açıksa) gri; "
                                          "Reach boşsa uzunluk kaynağı budur → düzenlenebilir.")
 
             # ── Reach source (#68 A1, reworked for engine-side follow): Elle
@@ -3858,7 +3880,7 @@ class ProgramTab:
             self.helper.bind_tooltip(btn_fill_now,
                 "Reach'i kalan sac flanşından BİR KEZ tahmin edip alana doldurur "
                 "(toolbar Reach⟲ ile aynı iş; Ctrl+Z ile geri alınır). "
-                "'Sacı takip et' açıkken gereksizdir (motor pas başına zaten hesaplar) — gri.")
+                "'Blank'i takip et' açıkken gereksizdir (motor pas başına zaten hesaplar) — gri.")
             rb_follow = ttk.Radiobutton(f_rsrc, text=t("rb_reach_follow"), value=True,
                                         variable=rfb_var, command=_set_reach_source)
             rb_follow.pack(side="right", padx=(4, 0))
@@ -3868,11 +3890,11 @@ class ProgramTab:
             self.helper.bind_tooltip(f_rsrc,
                 "Reach'in nereden geldiğini seçer.\n"
                 "Elle: aşağıdaki Reach alanına kendin yazarsın.\n"
-                "Sacı takip et: motor HER PASIN reach'ini o pasın Z'sindeki kalan "
+                "Blank'i takip et: motor HER PASIN reach'ini o pasın Z'sindeki kalan "
                 "sac flanşından hesaplar — çıkış her pasta sacın ucunu 'öper'. "
                 "Elle girilen değerler ASLA üzerine yazılmaz: Elle'ye döndüğünde "
                 "aynen durur. Çarpan (×) ve Kaydırma (mm) senin kontrolündedir. "
-                "TAHMİN; Sac Yarıçapı gerekir. Geçiş Ctrl+Z ile geri alınır.")
+                "TAHMİN; Blank Yarıçapı gerekir. Geçiş Ctrl+Z ile geri alınır.")
 
             _reach_var = self._add_prop_entry(
                 idx, "reach", t("lbl_reach"), op, is_float=True,
@@ -3881,18 +3903,27 @@ class ProgramTab:
                         "Boş/0 = eski davranış: uzunluk p3_x/p3_z'den gelir. "
                         "Değer girilince yön KORUNUR (Pass Angle varsa ondan, yoksa p3_x/p3_z "
                         "oranından) ve yalnızca uzunluk bu değere ölçeklenir.\n"
-                        "'Sacı takip et' açıkken motor pas başına hesaplar; alan salt-okunur "
+                        "'Blank'i takip et' açıkken motor pas başına hesaplar; alan salt-okunur "
                         "olur ve pas aralığını 'oto a→b' olarak gösterir. Elle değerin "
                         "altta saklı kalır ve Elle'ye dönünce aynen geri gelir.")
             if _follow:
-                # Read-out only: show the per-pass auto range the ENGINE will use
-                # (first pass → last pass). No saver exists, so this display text
-                # can never be written back into the op.
-                _fvals = self._blank_reach_values(op)
-                if _fvals is None:
-                    _reach_var.set(t("lbl_reach_auto_blocked"))
-                else:
-                    _reach_var.set(f"oto {_fvals[0]:g} → {_fvals[1]:g} mm")
+                # Read-out only: the reach the ENGINE really used, first pass →
+                # last pass, from its own record (path_generator.last_op_follow).
+                # It used to be re-estimated here (_blank_reach_values), which
+                # skips the slant correction, the offset and the reach_follow_min
+                # floor and measures at start/end Z instead of each pass's own Z —
+                # so the box could show a number no pass actually had
+                # (2026-10-24). No saver exists, so this text is never written
+                # back into the op.
+                self._follow_reach_var = (idx, _reach_var)
+                f_finfo = ttk.Frame(self.f_prop_editor)
+                f_finfo._pkey = "reach_follow_blank"
+                f_finfo.pack(fill="x", padx=2, pady=(0, 2))
+                self._lbl_follow_info = tk.Label(
+                    f_finfo, text="", font=("Arial", 8), anchor="w", justify="left",
+                    wraplength=300)
+                self._lbl_follow_info.pack(fill="x", padx=10)
+                self.refresh_follow_info()
 
             if _follow:
                 # Follow-mode MODIFIERS (user-owned, user request 2026-07-07):
@@ -3935,7 +3966,7 @@ class ProgramTab:
                     "Son pas: Son Pas Reach değerine ulaşır (kısaltmak için daha küçük gir).\n"
                     "Ara paslar: lineer interpolasyon.\n"
                     "Açı yelpazesinden bağımsızdır — yön açıyla, uzunluk bununla ayarlanır.\n"
-                    "Pass Angle boşsa etkisizdir. 'Sacı takip et' açıkken motor pas başına "
+                    "Pass Angle boşsa etkisizdir. 'Blank'i takip et' açıkken motor pas başına "
                     "zaten hesapladığı için devre dışıdır (işaretin DEĞİŞMEZ, senindir).")
                 if op.get("progressive_reach_enabled", False):
                     self._add_prop_entry(idx, "progressive_reach_end", t("lbl_reach_end"), op,
@@ -3943,7 +3974,7 @@ class ProgramTab:
                                          tooltip="P2→P3 kolunun SON pasta ulaşacağı uzunluk (mm). "
                                                  "İlk pas mevcut Reach değerini kullanır, "
                                                  "son pas bu değere iner/çıkar. "
-                                                 "'Sacı takip et' açıkken motor pas başına hesaplar — "
+                                                 "'Blank'i takip et' açıkken motor pas başına hesaplar — "
                                                  "bu alan o sırada salt-okunurdur (değerin korunur).")
 
             self._add_section_header("pass_angle", t("lbl_pass_angle_hdr"))
@@ -5430,6 +5461,55 @@ class ProgramTab:
                 idx = 0
             final.update(c["options"][idx]["patch"])
         return final
+
+    def refresh_follow_info(self):
+        """Fill the follow-blank read-outs of the open editor from the engine's
+        record of the LAST calculation: the blank radius it used and the reach
+        follow-blank gave each pass. Says so when there is no record yet, when
+        the blank radius changed since, and which passes fell back to the
+        normal reach (blank used up / below the reach_follow_min floor)."""
+        lbl = getattr(self, "_lbl_follow_info", None)
+        pair = getattr(self, "_follow_reach_var", None)
+        try:
+            if lbl is None or pair is None or not lbl.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        idx, reach_var = pair
+        rec = (getattr(self.app.path_gen, "last_op_follow", {}) or {}).get(idx)
+        ops = self.app.params.get("operations", []) or []
+        if 0 <= idx < len(ops) and not ops[idx].get("enabled", True):
+            # Switched-off rows are never calculated — "press Calculate" would
+            # send the operator after something that cannot happen.
+            reach_var.set(t("lbl_reach_auto_off"))
+            lbl.config(text=t("follow_info_off"), fg="#777")
+            return
+        if not rec:
+            reach_var.set(t("lbl_reach_auto_pending"))
+            lbl.config(text=t("follow_info_none"), fg="#777")
+            return
+        used = [r["reach"] for r in rec]
+        reach_var.set(f"oto {used[0]:.1f} → {used[-1]:.1f} mm")
+        blank = rec[0]["blank"]
+        src = getattr(self.app, "calc_blank_used", None)
+        src_txt = {"manual": t("sheet_src_manual"),
+                   "suggested": t("sheet_src_suggested")}.get(src[0] if src else "", "")
+        lines = [t("follow_info_blank").format(v=blank, src=src_txt)]
+        got = [(n + 1, r["follow"]) for n, r in enumerate(rec) if r["follow"] is not None]
+        fell = [n + 1 for n, r in enumerate(rec) if r["follow_on"] and r["follow"] is None]
+        if got:
+            lines.append(t("follow_info_reach").format(
+                a=got[0][1], b=got[-1][1], n=len(got)))
+        color = "#2e7d32"
+        if fell:
+            lines.append(t("follow_info_fell").format(
+                rows=", ".join(str(n) for n in fell)))
+            color = "#c06000"
+        now = float(self.app.params.get("blank_radius", 0.0) or 0.0)
+        if abs(now - blank) > 1e-6:
+            lines.append(t("follow_info_stale").format(v=now))
+            color = "#c06000"
+        lbl.config(text="\n".join(lines), fg=color)
 
     def _blank_reach_values(self, op):
         """Flange-model reach for an op → (r_start, r_end, fanned), or None if not

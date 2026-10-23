@@ -206,6 +206,21 @@ def migrate_pass_retract(params: dict) -> dict:
     return params
 
 
+def migrate_blank_radius_mode(params: dict) -> dict:
+    """Programs and settings from before 2026-10-24 have one ``blank_radius``.
+
+    It may have been typed or written by the old automatic guess — there is no
+    telling which. Either way the reach of their "follow blank" rows was tuned
+    on that exact number, so it becomes the MANUAL value and stays in use: the
+    passes come out exactly as before. Idempotent.
+    """
+    if "blank_radius_manual" not in params and "blank_radius" in params:
+        params["blank_radius_manual"] = float(params["blank_radius"])
+    if params.get("blank_radius_mode") not in ("manual", "suggested"):
+        params["blank_radius_mode"] = "manual"
+    return params
+
+
 def migrate_bend_points(params: dict) -> dict:
     """Give every cutting / bending op an explicit START and END point.
 

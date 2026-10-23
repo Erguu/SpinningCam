@@ -97,6 +97,7 @@ CRITICAL_MODULES = [
     "report_bundle",                  # troubleshooting bundle model, lazily imported
     "ui.dialogs.send_report",         # "Send Report to Devs" UI, lazily imported
     "startup_repair",                 # repairs settings.json after a startup crash, lazily imported
+    "ui.dialogs.model_change_locks_dialog",  # locked rows on a new STEP, lazily imported
 ]
 
 

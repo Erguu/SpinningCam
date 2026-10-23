@@ -22,6 +22,29 @@ GENERAL WORKFLOW — first time through
 1.  Load a mandrel model (STEP/STP file)
     The software analyses the profile automatically. You should
     see the mandrel shape appear in the 3D view.
+    A "Loading model" window stays open until the model is read
+    and the passes are recalculated; the program cannot be used
+    meanwhile. Then a box says "Model loaded" (with its height
+    and base radius — check it is the right part) or "Model NOT
+    loaded" — in that case the previous model is still in use.
+    The loaded model's name is always shown in the title bar and
+    at the bottom right of the window (green "Model: …").
+    Opening a program whose model file is not where it was saved
+    loads NOTHING yet: it names the file and asks you to select it
+    on this PC (the name is filled in). Then the model loads behind
+    the same "please wait" window. Cancel — or a model that cannot
+    be read — opens nothing; the program on screen stays as it was.
+
+    BLANK RADIUS (right under LOAD MODEL) is the radius of the flat
+    blank. Rows with "Reach follows blank" take their reach from it.
+      Manual    — the value you type. Kept in the program, never
+                  reset by loading a model.
+      Suggested — base radius of the loaded mandrel + 10 % (the old
+                  automatic value; older programs were tuned on it).
+    The line below says which value the passes on screen were really
+    calculated with; orange means it changed since — press Calculate.
+    Programs saved before this change open as Manual with their own
+    value, so their passes stay exactly as they were.
 
 2.  Configure machine settings  (do this once per machine)
     Set the coordinate system, home position, workspace limits,
@@ -71,6 +94,32 @@ GENEL İŞ AKIŞI — ilk kullanım
 1.  Mandrel modelini yükle (STEP/STP dosyası)
     Yazılım profili otomatik olarak analiz eder. 3D görünümde
     mandrel şeklinin belirmesini görmelisiniz.
+    Model okunup paslar yeniden hesaplanana kadar "Model
+    yükleniyor" penceresi açık kalır; bu sırada program
+    kullanılamaz. Sonra "Model yüklendi" (yüksekliği ve taban
+    yarıçapıyla — doğru parça mı kontrol edin) ya da "Model
+    YÜKLENMEDİ" kutusu çıkar — bu durumda önceki model hâlâ
+    kullanılıyor.
+    Yüklü modelin adı her zaman başlık çubuğunda ve pencerenin
+    sağ altında görünür (yeşil "Model: …").
+    Model dosyası kaydedildiği yerde olmayan bir program açılınca
+    henüz HİÇBİR ŞEY yüklenmez: dosyanın adı söylenir ve bu
+    bilgisayarda seçmeniz istenir (ad hazır yazılıdır). Sonra model
+    aynı "lütfen bekleyin" penceresiyle yüklenir. İptal — ya da
+    okunamayan bir model — hiçbir şey açmaz; ekrandaki program
+    olduğu gibi kalır.
+
+    BLANK YARIÇAPI (MODEL YÜKLE'nin hemen altında) düz blank'in
+    yarıçapıdır. "Reach blank'i takip etsin" açık satırlar reach'i
+    buradan alır.
+      Elle      — yazdığınız değer. Programda saklanır, model
+                  yüklemek onu asla sıfırlamaz.
+      Önerilen  — yüklü mandrelin taban yarıçapı + %10 (eski otomatik
+                  değer; eski programlar buna göre ayarlandı).
+    Alttaki satır ekrandaki pasların gerçekte hangi değerle
+    hesaplandığını söyler; turuncu = sonra değişti, Hesapla'ya basın.
+    Bu değişiklikten önce kaydedilen programlar kendi değerleriyle
+    Elle olarak açılır, pasları birebir aynı kalır.
 
 2.  Makine ayarlarını yapılandır  (her makine için bir kez yap)
     Koordinat sistemini, home pozisyonunu, çalışma alanı
@@ -253,10 +302,10 @@ Band             mandrel marking the contact zone — where the roller
                  the mandrel profile and does not alter the toolpaths.
                  Only appears for operations with a contact zone set.
 
-Bent-Sheet       A faded-blue surface showing how the SELECTED pass
+Bent-Blank       A faded-blue surface showing how the SELECTED pass
 Overlay          bends the blank, updated as you click operations or
                  step passes. Visual only — never affects toolpaths or
-                 G-code. Toggle it under "Show Bent-Sheet Overlay".
+                 G-code. Toggle it under "Show Bent-Blank Overlay".
                  NOTE: rebuilding this surface is the main cost of
                  clicking an operation, so turning it OFF makes op
                  selection noticeably snappier on large programs.
@@ -439,7 +488,7 @@ Kenarı            KENARININ nerede olduğu tahminini halka olarak
                    sürükler, bu yüzden halkalar pas açısı yelpazelendikçe
                    yükselir. Aynı malzeme miktarı korunur (alan eşitliği),
                    sadece eğik durur.
-                   "Tahmini Sac Kenarını Göster" ile aç/kapat.
+                   "Tahmini Blank Kenarını Göster" ile aç/kapat.
                    SADECE görsel — takım yolunu veya G-code'u etkilemez.
                    TAHMİNDİR: model sabit kalınlık ve DÜZ (kırıksız) bir
                    flanş varsayar; gerçekte sac P2 ile P3 arasında makaranın
@@ -742,7 +791,22 @@ A status line shows which EXIT MODE the operation is in:
     greyed here (the per-pass follow supersedes it) but its
     checkbox is never flipped for you. Enabling Follow is
     refused honestly if the flange model can't be computed
-    (needs Sheet Radius). The switch itself is undoable.
+    (needs Blank Radius). The switch itself is undoable.
+    The "oto first→last" range and the line under it come from
+    the LAST calculation itself — the reach each pass really got:
+      "Calculated for blank radius 150.0 mm (manual value)."
+      "Follow-blank reach: 70.0 → 52.3 mm (5 passes)."
+    Orange "⚠ Pass 4, 5: blank used up" = on those passes the
+    blank ran out (or the result fell under the minimum), so the
+    normal reach was used instead. Orange "Blank radius is now …"
+    = the blank radius changed since — press Calculate.
+    When rows like that exist, the status bar says so in amber
+    after every calculation, and a warning lists them (again only
+    when the rows or the blank radius change; "Don't show again"
+    silences it until the program restarts). Those passes run on
+    the row's own manual Reach — the value hidden under the greyed
+    box — so a different Blank radius can make them start
+    following the blank and change their reach.
   • "Fill ⟲" (Manual mode) — estimates the reach from the blank
     ONCE and fills the field; undo with Ctrl+Z.
 
@@ -898,7 +962,7 @@ and warnings:
   ⚠ reach≈0 — the pass falls back to the RAW default exit;
   ⚠ exit beyond blank edge — the commanded reach overshoots the
     ESTIMATED unformed flange at that Z: the tail of the pass is
-    an air move (needs Sheet Radius; fix: shorten reach, pin the
+    an air move (needs Blank Radius; fix: shorten reach, pin the
     pass, or switch reach source to follow).
 Selecting a row highlights that pass in the 3D view.
 NOTE: warnings are recomputed from the CURRENT geometry — they
@@ -948,7 +1012,7 @@ engine was already using — only the second, disagreeing number
 disappears. The move is a single Ctrl+Z step.
 TWO EXCEPTIONS are not moved, because moving them really WOULD
 change the path. Both are named in the footer with the reason:
-  • Reach while "follow blank sheet" is on for the operation — the
+  • Reach while "follow blank" is on for the operation — the
     pass value beats follow mode, the operation's Reach does not;
   • Angle while the operation is in RAW X/Z mode (Pass Angle empty)
     — the engine ignores an angle value there anyway.
@@ -1112,6 +1176,19 @@ give the other half more points and change their curves.
 - Copies, presets and Library entries start UNLOCKED.
 - Only the PLC recipe (SCL) is locked. The .nc file is the full-
   resolution reference and is never locked.
+- Loading a DIFFERENT mandrel model with locked rows asks first:
+    ☑ Clearance  — the locked passes move onto the new mandrel
+                   surface and are locked again. Their settings and
+                   PLC tolerance stay as tested.
+  The window also says what the Blank radius will be (it is chosen
+  in the Process & Visual tab, not here).
+  Reach stays as tested, EXCEPT in rows with "Reach follows blank"
+  on: there reach is the distance to the blank edge, so with
+  Clearance ticked it follows the new mandrel and the Blank radius.
+  Or "Unlock them and load", or Cancel. Without Clearance the locked
+  rows keep sending the OLD model's passes — they can hit the part.
+  Rows that are switched off cannot be recalculated, so they are
+  unlocked.
 
 "Copy" duplicates the targeted operations (the ☑ ticks if any are
 set, otherwise the selected rows — same rule as Batch) and inserts
@@ -1418,7 +1495,7 @@ the loaded mandrel profile and a material table. It estimates:
     also pins the approach to vertical, which is what makes the
     pass-angle numbers above mean what they say.
   - "Follow the sheet" ON at factor 1.0, so each pass reaches the
-    sheet edge actually left instead of a fixed length,
+    blank edge actually left instead of a fixed length,
   - spindle RPM from the material surface speed,
   - feeds (mm/min) from the material's mm/rev values,
   - back pass on/off (ironing stroke when the wall is steep
@@ -1633,7 +1710,7 @@ says so.
 
 Put together with "Stop short", the two draw the letter M:
 
-  operation 1   forward pass            out to the sheet edge
+  operation 1   forward pass            out to the blank edge
                 back pass, stopped      part way back
   operation 2   forward, cut            out again from there
                 back pass               all the way in
@@ -1893,7 +1970,7 @@ Bir durum satırı operasyonun hangi ÇIKIŞ MODUNDA olduğunu gösterir:
 
 "Reach kaynağı" Reach değerinin nereden geldiğini seçer:
   • Elle — kendin yazarsın.
-  • Sacı takip et — MOTOR, HER PASIN reach'ini o pasın kendi
+  • Blank'i takip et — MOTOR, HER PASIN reach'ini o pasın kendi
     Z'sindeki kalan sac flanşından hesaplar; her çıkış sacın
     ucunu öper. Senin değerlerin ASLA üzerine yazılmaz: Reach
     alanı salt-okunur "oto ilk→son" aralığını gösterir; Elle'ye
@@ -1902,9 +1979,24 @@ Bir durum satırı operasyonun hangi ÇIKIŞ MODUNDA olduğunu gösterir:
     kenardan 5 mm önce dur); sonuç = flanş × çarpan + kaydırma.
     Progressive-Reach yelpazesi bu modda gridir (pas-başına
     takip onu zaten kapsar) ama işaretin ASLA değiştirilmez.
-    Flanş modeli hesaplanamıyorsa (Sac Yarıçapı yok) mod
+    Flanş modeli hesaplanamıyorsa (Blank Yarıçapı yok) mod
     açılmaz ve dürüstçe söylenir. Geçişin kendisi Ctrl+Z ile
     geri alınır.
+    "oto ilk→son" aralığı ve altındaki satır SON hesaplamanın
+    kendisinden gelir — her pasın gerçekten aldığı reach:
+      "Blank yarıçapı 150.0 mm (elle girilen değer) için hesaplandı."
+      "Blank takip reach'i: 70.0 → 52.3 mm (5 pas)."
+    Turuncu "⚠ Pas 4, 5: blank bitti" = o paslarda blank tükendi
+    (ya da sonuç minimumun altında kaldı), yerine normal reach
+    kullanıldı. Turuncu "Blank yarıçapı şimdi …" = blank yarıçapı
+    sonra değişti — Hesapla'ya basın.
+    Böyle satırlar varsa her hesaplamadan sonra durum çubuğu
+    bunu turuncu söyler ve bir uyarı onları listeler (yalnızca
+    satırlar ya da blank yarıçapı değişince tekrar; "Bir daha
+    gösterme" program yeniden açılana kadar susturur). Bu paslar
+    satırın kendi elle girilen Reach'iyle — gri kutunun altında
+    saklı değerle — çalışır; farklı bir Blank yarıçapı onları
+    blank'i takip etmeye başlatıp reach'lerini değiştirebilir.
       2026-09-03'ten beri: flanş modeli sacın YANA ne kadar
       taştığını verir, ama strok yana değil ÇIKIŞ YÖNÜNDE
       gider ve aynı malzeme eğik dururken daha UZUNDUR. Artık
@@ -1919,7 +2011,7 @@ Bir durum satırı operasyonun hangi ÇIKIŞ MODUNDA olduğunu gösterir:
   • "Doldur ⟲" (Elle modunda) — reach'i sactan BİR KEZ tahmin
     edip alana doldurur; Ctrl+Z ile geri alınır.
 
-Reach girmek (veya sacı takip / pas pinlemek) ayrıca çıkış BİTİŞ
+Reach girmek (veya blank'i takip / pas pinlemek) ayrıca çıkış BİTİŞ
 noktasını clearance'tan bağımsız kılar (aynı reach + farklı
 clearance = aynı mutlak bitiş konumu). Pass Diagram penceresi
 (formül paneli) bu zinciri seçili operasyonun canlı değerleriyle
@@ -1929,7 +2021,7 @@ gösterir.
 ÇIKIŞ KIVRIMI — önce düz, kavis sadece kenara yakın (#92)
 ════════════════════════════════════════════════════════════════
 Çıkış Kavisi ve Çıkış Yay Açısı P2→P3 bacağının TAMAMINI eğer.
-Çoğu zaman kavis sadece sac kenarına yakın gerekir: ilk kısım
+Çoğu zaman kavis sadece blank kenarına yakın gerekir: ilk kısım
 DÜMDÜZ olmalı — düz hareket makinede daha akıcı ve hızlıdır, PLC
 seyreltmesinde 2 satıra iner ve satır bütçesini asıl işe bırakır.
 Kenardaki kavis ise şekillendirme işidir: kıvrık bir yan duvar,
@@ -1947,7 +2039,7 @@ düz koni duvardan daha SAĞLAMdır.
     aynı yöne kıvrılır; ilk pas ters dönmez.
   • Kıvrım R Bitiş (mm) — İSTEĞE BAĞLI ikinci yarıçap, kuyruğun
     UCU için. Boş = sabit yarıçap (yukarıdaki düz yay). Doldurursan
-    eğrilik ikisi arasında yumuşakça geçer; kıvrım sac kenarına
+    eğrilik ikisi arasında yumuşakça geçer; kıvrım blank kenarına
     doğru SIKILAŞABİLİR ya da yayvanlaşabilir.
 
 NEDEN İKİNCİ YARIÇAP: sabit yarıçaplı yayın düz kolla birleştiği
@@ -1971,7 +2063,7 @@ PAS NEREDE BİTER: kıvrım, geriye kalan yay UZUNLUĞUNU koşar (eski
 düz |M→P3| mesafesi). Yani reach hâlâ "ne kadar gider"i, yarıçap
 "ne kadar kıvrılır"ı belirler. BİTİŞ NOKTASI OYNAR — bu bilerek
 böyledir ve kıvrımı "şişkinlik" değil "açılma" yapan şeydir:
-kuyruk sac kenarından ayrıldıktan sonra takip edilecek kenar
+kuyruk blank kenarından ayrıldıktan sonra takip edilecek kenar
 kalmaz, P3 artık bir hedef değildir. Gerçek Bitiş Z etkilenmez
 (o temas Z'sini bildirir); ancak Pas Tablosu'ndaki bitiş sütunu
 PLANLANAN P3'ü gösterir, kıvrılmış ucu değil.
@@ -2019,7 +2111,7 @@ kullanacağı açı ve reach, çıkış uç noktası, değerin KAYNAĞI
   ⚠ reach≈0 — pas HAM varsayılan çıkışa düşer;
   ⚠ sac ucu aşımı — komut edilen reach, o Z'deki TAHMİNİ
     şekilsiz flanşı aşıyor: pasın kuyruğu boşta harekettir
-    (Sac Yarıçapı gerekir; çözüm: reach'i kısalt, pası pinle
+    (Blank Yarıçapı gerekir; çözüm: reach'i kısalt, pası pinle
     veya reach kaynağını takibe al).
 Satır seçmek o pası 3B görünümde vurgular.
 NOT: uyarılar GÜNCEL geometriden yeniden hesaplanır — sac boyu,
@@ -2037,7 +2129,7 @@ sonra "Hepsine ata" veya "Kademeli" — örn. Hepsine ata P1_Z + Kademeli
 Uzatma = sabit başlangıç süpürme. Alttaki 2B önizleme pasları gösterir. Beklemedekiler
 [Uygula]'ya kadar HİÇBİR
 ŞEYE dokunmaz; Uygula hepsini TEK Ctrl+Z adımı olarak yazar,
-[İptal] atar. Pinli pas (⭑) değerlerini yelpazeye ve sac takibine
+[İptal] atar. Pinli pas (⭑) değerlerini yelpazeye ve blank takibine
 karşı korur — en yüksek öncelikli kaynaktır. "Pin temizle"
 seçili satırlardaki pinleri VE eski tip gizli override'ları
 kaldırır (o da geri alınabilir). Pinler operasyonun içinde
@@ -2068,7 +2160,7 @@ değerdir, sadece ikinci (çelişen) sayı ortadan kalkar. Taşıma tek
 bir Ctrl+Z adımıdır.
 İKİ İSTİSNA taşınmaz, çünkü taşınsa yol GERÇEKTEN değişirdi; ikisi
 de alt satırda gerekçesiyle yazılır:
-  • operasyonda "sac kenarını takip et" açıkken Reach — pin sac
+  • operasyonda "blank kenarını takip et" açıkken Reach — pin sac
     takibini yener, operasyonun Reach'i yenmez;
   • operasyon HAM X/Z modundayken (Pass Angle boş) Açı — motor orada
     açı değerini zaten yok sayıyor.
@@ -2234,6 +2326,20 @@ değiştiriyordu.
 - Kopyalar, varsayılanlar ve Kütüphane kayıtları KİLİTSİZ başlar.
 - Sadece PLC reçetesi (SCL) kilitlenir. .nc dosyası tam
   çözünürlüklü referanstır, asla kilitlenmez.
+- Kilitli satırlar varken FARKLI bir mandrel modeli yüklemek önce
+  sorar:
+    ☑ Boşluk     — kilitli paslar yeni mandrel yüzeyine taşınır ve
+                   yeniden kilitlenir. Ayarları ve PLC toleransı
+                   test edildiği gibi kalır.
+  Pencere Blank yarıçapının ne olacağını da söyler (burada değil,
+  İşlem & Görsel sekmesinde seçilir).
+  Reach test edildiği gibi kalır, "Reach blank'i takip etsin" AÇIK
+  satırlar HARİÇ: orada reach blank kenarına olan mesafedir; Boşluk
+  seçiliyse yeni mandrele ve Blank yarıçapına uyar.
+  Ya da "Kilidi aç ve yükle" veya İptal. Boşluk seçilmezse kilitli
+  satırlar ESKİ modelin paslarını göndermeye devam eder — parçaya
+  çarpabilirler. Kapalı satırlar yeniden hesaplanamaz, bu yüzden
+  kilitleri açılır.
 
 "Kopyala" hedef operasyonları çoğaltır (☑ işaretleri varsa onlar,
 yoksa seçili satırlar — Toplu ile aynı kural) ve kopyaları son
@@ -2533,8 +2639,8 @@ kaba + bitirme operasyon dizisi önerir. Tahmin ettikleri:
     atölyenin kendi programlarının kullandığı geometri.
     linear_approach yaklaşımı dikeye sabitler; yukarıdaki paso
     açısı sayılarını anlamlı kılan da budur.
-  - "Sacı takip et" AÇIK, çarpan 1.0 — her paso sabit bir uzunluk
-    yerine gerçekten kalan sac kenarına uzanır,
+  - "Blank'i takip et" AÇIK, çarpan 1.0 — her paso sabit bir uzunluk
+    yerine gerçekten kalan blank kenarına uzanır,
   - malzeme yüzey hızından mil devri (RPM),
   - malzemenin mm/dev değerlerinden beslemeler (mm/dak),
   - geri pas açık/kapalı (duvar açısı flanşta kırışma riski
@@ -2686,12 +2792,12 @@ zaman geri çekilir. Kesme çizgileri asla değişmez. 3D görünümde bağlant�
 turuncu kesikli geri çekilme yerine kısa, düz gri bir çizgidir.
 
 ERKEN DUR (mm) — GERİ gelen stroku erken bitir
-Bazı stroklar sac kenarına doğru DIŞA gider, bazıları mandrele doğru
+Bazı stroklar blank kenarına doğru DIŞA gider, bazıları mandrele doğru
 GERİ gelir. Bu sayı yalnızca GERİ gelenlere dokunur:
 
   geri pas   P3 → mandrel duvarı. Kırpılır.
   ters pas   P3 → düz kolun uzak ucu. Kırpılır.
-  ileri pas  sac kenarına doğru gider. ASLA kırpılmaz — o uç için
+  ileri pas  blank kenarına doğru gider. ASLA kırpılmaz — o uç için
              Reach veya Sac çarpanını kullanın.
 
 10 yazarsanız içeri giden strok, biteceği yerden 10 mm önce durur;
@@ -2745,7 +2851,7 @@ gibi mandrelden başlar. Kutunun altındaki gri not bunu söyler.
 
 "Erken dur" ile birlikte ikisi M harfini çizer:
 
-  operasyon 1   ileri pas              sac kenarına doğru
+  operasyon 1   ileri pas              blank kenarına doğru
                 geri pas, erken durur  yolun bir kısmı geri
   operasyon 2   ileri, kesilmiş        oradan yine dışarı
                 geri pas               ta içeri kadar
@@ -3391,7 +3497,7 @@ SCL (.scl)       Siemens TIA Portal format. Use when the machine
                  operation's own P3 X / P3 Z fields. A
                  Feed on a point applies to the stretch ARRIVING at
                  it, so put the slow number on the point near the
-                 sheet edge; leave it empty to keep the previous
+                 blank edge; leave it empty to keep the previous
                  speed.
 
                  The window opens filled with the pass's current
@@ -3992,7 +4098,7 @@ SCL (.scl)        Siemens TIA Portal formatı. Makine bir Siemens S7
                   olsun. Bu, operasyonun kendi P3 X / P3 Z
                   alanlarıyla AYNI işaret kuralıdır.
                   Bir noktadaki İlerleme, o noktaya GELEN bölüme
-                  uygulanır — yavaş değeri sac kenarına yakın noktaya
+                  uygulanır — yavaş değeri blank kenarına yakın noktaya
                   yazın; boş bırakırsanız önceki hız sürer.
 
                   DOĞRUSAL bir Pas Şekli gerekir. 'spline' şekli
@@ -4467,7 +4573,7 @@ BİR PAS FARKLI DAVRANIYOR AMA NEDENİNİ BULAMIYORUM
 Bir pasın sayıları bir ÖNCELİK ZİNCİRİNDEN gelir ve bu zincirin
 sadece İLK halkası operasyon panelinde görünür:
 
-   operasyon ayarı  →  kademeli yelpaze  →  sac kenarını takip
+   operasyon ayarı  →  kademeli yelpaze  →  blank kenarını takip
                     →  o TEK pasta elle ayarlanmış değer
 
 Tek bir pasta elle ayarlanmış bir değer üstündeki her şeyi geçersiz
@@ -4490,7 +4596,7 @@ Görmenin iki yolu:
    Tablodaki herhangi bir hücreye tıklayın. Tablonun altındaki
    satır o sayının nereden geldiğini ve neyi geçersiz kıldığını
    söyler, örn. "Reach mm = 118 ← bu pasta elle ayarlandı.
-   Şunları geçersiz kıldı: sac kenarını takip 62.3 · operasyon
+   Şunları geçersiz kıldı: blank kenarını takip 62.3 · operasyon
    ayarı 95.26".
 
 Elle ayarlanmış bir değeri kaldırmak için: pas tablosunu açın,

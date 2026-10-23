@@ -5,6 +5,51 @@ Sorun çıkarsa buraya bak — hangi satır değişti, neden, ne bekleniyor.
 
 ---
 
+## 2026-10-24 — v1.041: model değişimi güvenliği + blank yarıçapı + blank takip görünürlüğü
+
+**Saha raporu:** iş arkadaşı 18 → 20/22/24/30 konik kap yüklediğinde "paslar
+değişmiyor"; bazen paslardan bazılarının klerensi değişip bazılarının değişmemesi.
+**Kök neden:** arka plan hesap işçisi `mandrel_mgr`'ı CANLI okuyor; hesap sürerken
+model yüklenince yarısı eski, yarısı yeni modelle hesaplanıyor, eski sonuç da
+yüklemenin taze hesabından SONRA gelip üstüne çiziliyordu.
+
+1. **Yarış:** `main.discard_background_calc()` (işçiyi bekle + `_calc_gen` artır),
+   `program_tab._poll_calc_queue` eski nesil sonucu atar. Mandrel X/Z/döndürme
+   değişiminde ve kilit işçisinde de aynı koruma.
+2. **Bekleme penceresi** (girdi kilidi) + "Model yüklendi / YÜKLENMEDİ" kutusu;
+   hesap hatasında eski paslar silinir (dışa aktarılamasın). Model adı başlıkta +
+   sağ altta. `main_window._open_wait_window/_close_wait_window`.
+3. **Kilitli satırlar + farklı model:** sor → Boşluk (yeni yüzeyde yeniden kilitle,
+   test edilen PLC toleransı korunur, `pass_lock.relock_for_new_model`) / kilidi aç /
+   iptal. Kapalı kilitli satırlar açılır. Kilitlenirken model yükleme reddedilir.
+4. **Blank yarıçapı:** STEP yükleme ARTIK TAHMİN YAZMAZ (eski: taban ×1.1 —
+   18 konik kap X90'da 77.8; gerçek saclar 150–220). Elle (programda saklanır) /
+   Önerilen (taban ×1.1; model yokken 155). Motor hâlâ yalnız `blank_radius`
+   okur. Eski program/ayar = Elle + kendi değeri (`config_schema.migrate_blank_radius_mode`).
+5. **.ssp'nin STEP'i kayıtlı yerde yoksa:** önce HİÇBİR ŞEY yüklenmez, ad hazır
+   dosya seçici; iptal/okunamayan model = hiçbir şey açılmaz. STEP params'tan ÖNCE
+   geçici bir okuyucuyla okunur (`load_project(step_path=, progress=)`).
+6. **Blank takip görünürlüğü:** motor her pasın kullandığı blank'i ve takip
+   reach'ini kaydeder (`path_generator.last_op_follow`, SADECE kayıt — yol
+   değişmez). Editördeki eski "oto a→b" UI tahmini (eğim/offset/taban yoktu)
+   yerine bu gösterilir. Elle reach'e düşen satırlar için durum çubuğu + uyarı.
+   **Ölçüldü:** asas/280926/program.ssp'de ~110 takip satırının HİÇBİRİ blank'i
+   takip etmiyor (77.8 hemen bitiyor, gizli elle reach kullanılıyor).
+7. **Mandrel ölçüm önbelleği:** aynı girdiyle 2–6 s ölçüm tekrarlanmaz.
+8. "Sheet/Sac" → "Blank" (EN+TR; ES "disco").
+
+**Uyumluluk kanıtı:** 17 atölye .ssp'si v1.040 ile bu sürümde (load_project gibi
+açılıp) `.nc` VE reçete bayt bayt aynı (yalnız `(Generated: …)` başlık satırı hariç).
+Golden 7/7 aynı. Tam süit 122/123 — düşen `_test_zero_rapids.py` v1.040'ta da aynı
+(210926: 3, 280926: 11) düşüyor; eski.
+**Yeni testler:** `_test_step_load_race.py`, `_test_relock_new_model.py`,
+`_test_mandrel_geometry_cache.py`, `_test_follow_record.py`.
+**Geri alma:** v1.040 = `c5bdd38`. Blank tahmini geri istenirse `main.load_step_file`
+içindeki `apply_blank_radius_mode()` çağrısı eski `base_r * 1.1` bloğuyla değiştirilir.
+GUI pencereleri (kilit sorusu, eksik model, uyarı) gerçek programda elle DENENMEDİ.
+
+---
+
 ## 2026-10-16 (c) — Check-up düzeltmeleri (kilit + toplu) + liste hızlandırma
 
 Salt-okunur check-up'ta bulundu, kullanıcı "fix them and commit" dedi:

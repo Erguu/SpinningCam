@@ -11,6 +11,11 @@ import threading
 import queue
 import copy
 from mandrel_analyzer import MandrelManager
+
+# Blank radius suggestion until a real mandrel has been measured (user,
+# 2026-10-24). Without it the suggestion read 66 mm: base radius + 10 % of
+# MandrelManager's built-in placeholder props (br 60), not of any part.
+DEFAULT_SUGGESTED_BLANK_RADIUS = 155.0
 from path_generator import (PathGenerator, effective_clamp_length,
                             op_builds_back_pass, op_toolpath_entries,
                             op_forward_passes, op_toolpath_stride,
@@ -48,6 +53,13 @@ class SpinningApp:
         self._calc_queue = queue.Queue()
         self._calc_running = False
         self._pending_paths = None   # set by worker thread, consumed by update_scene
+        self._calc_thread = None
+        self.calc_blank_used = None      # (mode, value) the shown passes used
+        self._calc_blank_pending = None
+        self.project_step_expected = ""  # .ssp's STEP that could not be loaded
+        # Bumped when the model changes under a running calculation; a result
+        # tagged with an older number is thrown away (see discard_background_calc).
+        self._calc_gen = 0
 
         # 3. Actors Dictionary
         self.actors = {
@@ -329,6 +341,11 @@ class SpinningApp:
             migrate_clearance(default_params)
         except Exception as e:
             logger.warning(f"Clearance migration skipped: {e}")
+        try:
+            from config_schema import migrate_blank_radius_mode
+            migrate_blank_radius_mode(default_params)
+        except Exception as e:
+            logger.warning(f"Sheet radius migration skipped: {e}")
         return default_params
 
     def save_settings_json(self):
@@ -394,16 +411,62 @@ class SpinningApp:
         # Update Grid
         self.plotter.show_grid(bounds=bounds, color='black')
 
-    def _run_calc_worker(self, params_snap, gui_overrides_snap, roller_pos):
-        """Background thread: run calculate_paths and push result to _calc_queue."""
+    def _run_calc_worker(self, params_snap, gui_overrides_snap, roller_pos, gen=0):
+        """Background thread: run calculate_paths and push result to _calc_queue.
+        ``gen`` is _calc_gen at start; the poller drops the result if it changed."""
         try:
             result = self.path_gen.calculate_paths(
                 params_snap, gui_overrides_snap, self.mandrel_mgr,
                 visual_roller_pos=roller_pos,
             )
-            self._calc_queue.put(("ok", result))
+            self._calc_queue.put(("ok", result, gen))
         except Exception as e:
-            self._calc_queue.put(("error", e))
+            self._calc_queue.put(("error", e, gen))
+
+    # ── Sheet radius (blank_radius) source, user decision 2026-10-24 ──────────
+    # The engine reads ONE value, params["blank_radius"]. Which number goes in
+    # there is the operator's choice, shown in the Process tab:
+    #   "manual"     blank_radius_manual — typed, kept in the program, never reset
+    #   "suggested"  base radius of the measured mandrel + 10 % (the old automatic
+    #                guess; existing programs' reach was tuned on it)
+    # Loading a STEP no longer writes a guess into it.
+
+    def suggested_blank_radius(self):
+        """Base radius + 10 % of the measured mandrel; 155 mm while none is."""
+        mgr = self.mandrel_mgr
+        if getattr(mgr, "raw_shape", None) is None or getattr(mgr, "_geo_key", None) is None:
+            return DEFAULT_SUGGESTED_BLANK_RADIUS
+        try:
+            br = float(mgr.props.get("br", 0.0))
+        except Exception:
+            return DEFAULT_SUGGESTED_BLANK_RADIUS
+        return round(br * 1.1, 1) if br > 1.0 else DEFAULT_SUGGESTED_BLANK_RADIUS
+
+    def apply_blank_radius_mode(self):
+        """Put the chosen source's value into params["blank_radius"]."""
+        p = self.params
+        if p.get("blank_radius_mode") == "suggested":
+            s = self.suggested_blank_radius()
+            if s is not None:
+                p["blank_radius"] = s
+        elif "blank_radius_manual" in p:
+            p["blank_radius"] = float(p["blank_radius_manual"])
+
+    def discard_background_calc(self):
+        """Wait for a running background calculation, then make sure its result
+        is never shown. Call BEFORE swapping the mandrel model.
+
+        The worker reads self.mandrel_mgr live, not a copy. A model loaded while
+        it runs used to give a recipe where the early passes fit the old model
+        and the later ones the new model; and the stale result, landing after
+        the load's own fresh calculation, was drawn over it — passes "did not
+        change" with the new STEP (field report, 2026-10-24). Joining first also
+        stops two threads writing path_gen at once."""
+        t = self._calc_thread
+        if t is not None and t.is_alive():
+            logger.info("Model change: waiting for the running path calculation to finish")
+            t.join()
+        self._calc_gen += 1
 
     def sync_operation_r_tools(self):
         """Re-pull each operation's r_tool from the tool library so operations never keep
@@ -594,11 +657,15 @@ class SpinningApp:
         self.sync_operation_r_tools()   # ops pull r_tool from library before the snapshot
         params_snap = copy.deepcopy(self.params)
         gui_overrides_snap = copy.deepcopy(self.gui_pass_overrides)
+        # What these passes will be calculated with — shown once they land.
+        self._calc_blank_pending = (params_snap.get("blank_radius_mode", "manual"),
+                                    params_snap.get("blank_radius"))
         t = threading.Thread(
             target=self._run_calc_worker,
-            args=(params_snap, gui_overrides_snap, roller_pos),
+            args=(params_snap, gui_overrides_snap, roller_pos, self._calc_gen),
             daemon=True,
         )
+        self._calc_thread = t
         t.start()
         return True
 
@@ -1067,8 +1134,14 @@ class SpinningApp:
 
         # 1. Mandrel & Blank
         if update_type == "all":
-            self.mandrel_mgr.update_geometry(self.params["mandrel_rot_x"], self.params["mandrel_rot_y"], self.params["mandrel_rot_z"], 
-                                        self.params["mandrel_pos_x_offset"], self.params["mandrel_pos_z_offset"])
+            _geo = (self.params["mandrel_rot_x"], self.params["mandrel_rot_y"], self.params["mandrel_rot_z"],
+                    self.params["mandrel_pos_x_offset"], self.params["mandrel_pos_z_offset"])
+            if self.mandrel_mgr.geometry_would_change(*_geo):
+                # Moving/rotating the mandrel swaps the profile a background
+                # calculation is reading — same race as a STEP load.
+                self.discard_background_calc()
+            self.mandrel_mgr.update_geometry(*_geo)
+            self.apply_blank_radius_mode()
             if self.actors["mandrel"]: self.plotter.remove_actor(self.actors["mandrel"])
             
             if self.mandrel_mgr.mesh_cache:
@@ -1292,6 +1365,8 @@ class SpinningApp:
                 else:
                     self.sync_operation_r_tools()   # ops pull r_tool from library before calc
                     paths, projs, cps, devs, rapids, debug_lines = self.path_gen.calculate_paths(self.params, self.gui_pass_overrides, self.mandrel_mgr, visual_roller_pos=roller_pos)
+                    self.calc_blank_used = (self.params.get("blank_radius_mode", "manual"),
+                                            self.params.get("blank_radius"))
                 # Keep the last full render tuple so a VISUAL-ONLY toggle (e.g. tip
                 # paths) can redraw from it without a recalculation.
                 self._last_render_tuple = (paths, projs, cps, devs, rapids, debug_lines)
@@ -2226,31 +2301,40 @@ class SpinningApp:
         self.params[key] = (self.params[key] + 90.0) % 360.0
         self.update_scene("all")
 
-    def load_step_file(self, path):
+    def load_step_file(self, path, progress=None):
+        """``progress(stage)`` is called with "read", "measure" and "calc" so the
+        UI can say what it is doing; stages run on the calling thread."""
         if not os.path.exists(path): return False
-        self.step_file_path_global = path
+        _say = progress or (lambda stage: None)
 
+        self.discard_background_calc()
         # Reload Mandrel
+        _say("read")
         success = self.mandrel_mgr.load_step(path)
         if success:
+            # Only now: a failed read keeps the old model, so it must keep the
+            # old path too (save_project writes this into the .ssp).
+            self.step_file_path_global = path
             logger.info(f"Loaded STEP: {path}")
+            _say("measure")
             # Geometriyi önce hesapla ki props dolsun
             self.mandrel_mgr.update_geometry(
                 self.params["mandrel_rot_x"], self.params["mandrel_rot_y"], self.params["mandrel_rot_z"],
                 self.params["mandrel_pos_x_offset"], self.params["mandrel_pos_z_offset"]
             )
-            # Blank radius'u mandrel tabanıyla otomatik eşleştir
-            # Only auto-set if this is a different STEP file than last time,
-            # so a saved blank_radius is not overwritten on reopen.
-            base_r = self.mandrel_mgr.props.get("br", 0.0)
-            if base_r > 1.0 and path != self.params.get("last_step_path", ""):
-                self.params["blank_radius"] = round(base_r * 1.1, 1)  # %10 fazla: sacın mandrel'den büyük olması lazım
-                logger.info(f"Auto-set blank_radius to {self.params['blank_radius']:.1f} (mandrel br={base_r:.1f})")
+            # Sheet radius: NO silent guess any more (user, 2026-10-24). It used
+            # to be overwritten with base radius + 10 % on every new model —
+            # 88 mm where the shop's real sheets are 150-220 mm — and ~100 rows
+            # per program take their reach from it. Now the operator's choice
+            # (manual value or the suggestion) decides; see apply_blank_radius_mode.
+            self.apply_blank_radius_mode()
             self.params["last_step_path"] = path
+            self.project_step_expected = ""   # the operator chose a model
             # Path başlangıcını mandrel tabanına sync et — blank ve path aynı Z'de başlar
             mandrel_base_z = self.mandrel_mgr.props.get("min_z", self.params["mandrel_pos_z_offset"])
             self.params["first_pass_p2_contact_z_abs"] = mandrel_base_z
             logger.info(f"Auto-set first_pass_p2_contact_z_abs to {mandrel_base_z:.1f} (mandrel base)")
+            _say("calc")
             self.update_scene("all", force_path_calc=True)
             return True
         return False
@@ -2293,7 +2377,7 @@ class SpinningApp:
                 return False
         return False
 
-    def load_project(self, filepath, on_machine_conflict=None):
+    def load_project(self, filepath, on_machine_conflict=None, step_path=None, progress=None):
         """Load a .ssp program.
 
         Machine settings are NOT taken from the file by default. A program stores
@@ -2308,7 +2392,17 @@ class SpinningApp:
         rows where the operator chose the program's value (``{}`` = keep all of
         mine), or ``None`` to abort the load. Omitted — headless callers, the old
         PyVista buttons — means keep all of mine, silently and safely.
+
+        The program's STEP (user, 2026-10-24): the UI checks the saved path
+        first and, when it is not on this PC, asks for the file and passes it
+        as ``step_path``. The model is READ BEFORE anything else changes — if it
+        cannot be read, nothing is loaded (``project_load_error`` says why) and
+        the program on screen stays as it was. ``progress(stage)`` drives the
+        UI's wait window. Only a caller that passes no ``step_path`` for a
+        missing file (headless) gets the old fallback: the mandrel on screen
+        stays and ``project_step_expected`` names the one the program needs.
         """
+        self.project_load_error = None
         if filepath and os.path.exists(filepath):
             try:
                 with open(filepath, "r") as f:
@@ -2348,6 +2442,38 @@ class SpinningApp:
                     # operator explicitly accepted.
                     loaded_params = strip_machine_params(loaded_params)
 
+                    # The model first, before anything changes (see docstring).
+                    _say = progress or (lambda stage: None)
+                    want = d.get("step") or ""
+                    use = step_path or want
+                    new_shape = None
+                    self.project_step_expected = ""
+                    if use:
+                        if os.path.isfile(use):
+                            _say("read")
+                            _tmp = MandrelManager()
+                            if not _tmp.load_step(use):
+                                self.project_load_error = ("read", use)
+                                logger.warning("Project not loaded: model %s could not be read", use)
+                                return False
+                            new_shape = _tmp.raw_shape
+                        elif step_path is not None:
+                            self.project_load_error = ("missing", use)
+                            return False
+                        else:
+                            self.project_step_expected = want
+                            logger.warning("Project STEP not found (%s); the mandrel "
+                                           "on screen is still %s", want,
+                                           self.step_file_path_global or "the default cone")
+
+                    # BEFORE the merge: an old file has no sheet-radius keys and
+                    # would otherwise inherit this session's manual value.
+                    try:
+                        from config_schema import migrate_blank_radius_mode
+                        migrate_blank_radius_mode(loaded_params)
+                    except Exception:
+                        logger.exception("Sheet radius migration failed")
+
                     self.params.update(loaded_params)
                     if _accepted:
                         self.params.update(_accepted)
@@ -2376,10 +2502,21 @@ class SpinningApp:
                     ovr = d.get("overrides", {})
                     self.gui_pass_overrides = {int(k):v for k,v in ovr.items()}
                     
-                    self.step_file_path_global = d.get("step", self.step_file_path_global)
-                    if self.step_file_path_global and os.path.exists(self.step_file_path_global): 
-                        self.mandrel_mgr.load_step(self.step_file_path_global)
-                        
+                    self.discard_background_calc()   # same race as load_step_file
+                    if new_shape is not None:
+                        # A new shape object: update_geometry re-measures it.
+                        self.mandrel_mgr.raw_shape = new_shape
+                        self.step_file_path_global = use
+                        self.params["last_step_path"] = use
+
+                    _say("measure")
+                    # Measured here so the wait window can say "calculating"
+                    # separately; update_scene then reuses it (same inputs).
+                    self.mandrel_mgr.update_geometry(
+                        self.params["mandrel_rot_x"], self.params["mandrel_rot_y"],
+                        self.params["mandrel_rot_z"], self.params["mandrel_pos_x_offset"],
+                        self.params["mandrel_pos_z_offset"])
+                    _say("calc")
                     self.update_scene("all", force_path_calc=True)
                     logger.info(f"Project loaded from {filepath}")
                     return True

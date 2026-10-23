@@ -113,6 +113,24 @@ class SpinningCamWindow(tk.Tk):
                     self.ui_program.refresh_ops_tree()
                 except Exception:
                     pass
+                try:
+                    self.ui_process.refresh_sheet_radius()
+                except Exception:
+                    pass
+                try:
+                    self.ui_program.refresh_follow_info()
+                except Exception:
+                    pass
+                # Deferred: runs AFTER the caller's own status refreshes (the
+                # async poller resets the status line after this hook), so the
+                # warning is not overwritten by "Ready".
+                if not getattr(self, "_follow_fb_pending", False):
+                    self._follow_fb_pending = True
+
+                    def _fb():
+                        self._follow_fb_pending = False
+                        self.refresh_follow_fallback_status()
+                    self.after(60, _fb)
         self.app.update_scene = _hooked_update_scene
 
         self.tool_library = []
@@ -320,6 +338,8 @@ class SpinningCamWindow(tk.Tk):
             title=t("fd_open_project"),
             filetypes=[(t("fd_spinning_project"), "*.ssp"), (t("fd_all_files"), "*.*")]
         )
+        if path and not self._ok_to_change_model():
+            return
         if path:
              # A program stores the whole params dict, machine settings included.
              # Those stay as the operator has them unless they say otherwise here
@@ -331,18 +351,83 @@ class SpinningCamWindow(tk.Tk):
                                                filename=os.path.basename(path))
                  return dlg.result
 
-             if self.app.load_project(path, on_machine_conflict=_ask_machine_conflicts):
-                 self.lbl_info.config(text=f"Loaded Project: {os.path.basename(path)}")
-                 if hasattr(self, 'ui_machine'): self.ui_machine.refresh_ui()
-                 if hasattr(self, 'ui_process'): self.ui_process.refresh_ui()
-                 if hasattr(self, 'ui_program'):
-                     # #66: undo history is per-project — snapshots of the old
-                     # project's ops must not be restorable into the new one.
-                     self.ui_program.clear_undo_history()
-                     self.ui_program.refresh_ops_tree()
-                     self.ui_program.refresh_pass_info()
-                 messagebox.showinfo(t("msg_project_loaded_title"),
-                                     t("msg_project_loaded").format(os.path.basename(path)))
+             # The program's model BEFORE anything is loaded (user, 2026-10-24):
+             # not at its saved path -> nothing is loaded, the operator is asked
+             # for the file (its name pre-filled), Cancel opens nothing.
+             step_path = None
+             try:
+                 with open(path, "r") as f:
+                     _want = json.load(f).get("step") or ""
+             except Exception:
+                 _want = ""                 # a broken file: load_project reports it
+             if _want and not os.path.isfile(_want):
+                 step_path = self._ask_missing_step(_want)
+                 if not step_path:
+                     messagebox.showinfo(t("ssp_not_opened_title"),
+                                         t("ssp_not_opened_msg").format(name=os.path.basename(path)),
+                                         parent=self)
+                     return
+             _model = os.path.basename((step_path or _want or path).replace("\\", "/"))
+             wait = {"state": None}
+
+             def _progress(stage):
+                 # Opened on the first stage, i.e. after the machine-settings
+                 # question (a modal dialog cannot sit under the grab).
+                 if wait["state"] is None:
+                     wait["state"] = self._open_wait_window(_model)
+                 wait["state"]["progress"](stage)
+
+             self._loading_model = True      # no warning pop-ups meanwhile
+             try:
+                 _loaded = self.app.load_project(path, on_machine_conflict=_ask_machine_conflicts,
+                                                 step_path=step_path, progress=_progress)
+             except Exception:
+                 self._loading_model = False
+                 raise
+             finally:
+                 if wait["state"] is not None:
+                     self._close_wait_window(wait["state"])
+                     self._loading_model = True   # until the result boxes are closed
+             try:
+                 _err = getattr(self.app, "project_load_error", None)
+                 if not _loaded and _err:
+                     messagebox.showerror(
+                         t("ssp_model_unreadable_title"),
+                         t("ssp_model_unreadable_msg").format(
+                             model=os.path.basename(_err[1].replace("\\", "/")),
+                             name=os.path.basename(path)),
+                         parent=self)
+                 if _loaded:
+                     self.lbl_info.config(text=f"Loaded Project: {os.path.basename(path)}")
+                     self.refresh_model_name()   # a .ssp brings its own STEP
+                     # Fields read params once; without this they still show the
+                     # previous program and the next focus-out writes it back.
+                     try:
+                         self.helper.refresh_from_params(self.app)
+                         self.ui_process.refresh_sheet_radius()
+                     except Exception:
+                         logger.exception("field refresh after project load failed")
+                     if hasattr(self, 'ui_machine'): self.ui_machine.refresh_ui()
+                     if hasattr(self, 'ui_process'): self.ui_process.refresh_ui()
+                     if hasattr(self, 'ui_program'):
+                         # #66: undo history is per-project — snapshots of the old
+                         # project's ops must not be restorable into the new one.
+                         self.ui_program.clear_undo_history()
+                         self.ui_program.refresh_ops_tree()
+                         self.ui_program.refresh_pass_info()
+                     messagebox.showinfo(t("msg_project_loaded_title"),
+                                         t("msg_project_loaded").format(os.path.basename(path)))
+                     if self.app.project_step_expected:
+                         cur = self.app.step_file_path_global
+                         messagebox.showwarning(
+                             t("ssp_step_not_loaded_title"),
+                             t("ssp_step_not_loaded_msg").format(
+                                 name=os.path.basename(self.app.project_step_expected.replace("\\", "/")),
+                                 cur=(os.path.basename(cur) if cur else t("model_none"))),
+                             parent=self)
+             finally:
+                 # Result boxes first; the follow-blank warning (deferred) after.
+                 self._loading_model = False
 
     def save_project_action(self):
         if hasattr(self, 'ui_machine'): self.ui_machine.sync_params()
@@ -521,6 +606,86 @@ class SpinningCamWindow(tk.Tk):
                 self._show_tool_change_popup(t("msg_tc_warn_body").format(n=len(tw), ops=ops))
         except Exception:
             pass
+
+    def refresh_follow_fallback_status(self):
+        """Warn when rows with "Reach follows blank" on did NOT follow the blank
+        on some pass — the blank was used up there (or the result fell under
+        reach_follow_min, which has no field on screen), so the engine quietly
+        used the row's hidden manual Reach instead (user, 2026-10-24). Measured
+        the same day: in the shop's programs on 18 konik kap with blank 77.8 mm
+        NOT ONE of ~110 follow-blank passes followed the blank.
+
+        Reads path_gen.last_op_follow (the engine's own record). Amber status
+        line + a modal that is session-suppressible and shown again only when
+        the affected rows or the blank radius change — old programs carry ~100
+        such rows, and a popup on every recalculation would be nagging.
+        Deferred while a model is loading (its window holds the input grab).
+        """
+        try:
+            if getattr(self, "_loading_model", False):
+                self.after(300, self.refresh_follow_fallback_status)
+                return
+            rec = getattr(self.app.path_gen, "last_op_follow", None) or {}
+            rows = sorted(i for i, lst in rec.items()
+                          if any(r["follow_on"] and r["follow"] is None for r in lst))
+            if not rows:
+                self._follow_fb_sig = None
+                return
+            blank = next(iter(rec.values()))[0]["blank"] if rec else 0.0
+            busy = any(getattr(self.app.path_gen, a, None) for a in
+                       ("last_clamp_warnings", "last_flatness_warnings",
+                        "last_tool_change_warnings"))
+            if not busy:
+                self.lbl_info.config(
+                    text=t("status_follow_fallback").format(n=len(rows), idx=rows[0] + 1),
+                    fg="#ffb020")
+            sig = (tuple(rows), round(float(blank), 3))
+            if sig == getattr(self, "_follow_fb_sig", None):
+                return
+            self._follow_fb_sig = sig
+            if getattr(self, "_follow_fb_suppressed", False):
+                return
+            shown = rows[:15]
+            more = len(rows) - len(shown)
+            lst = ", ".join(str(i + 1) for i in shown)
+            if more > 0:
+                lst += " " + t("msg_follow_fb_more").format(n=more)
+            self._show_follow_fallback_popup(t("msg_follow_fb_body").format(
+                n=len(rows), rows=lst, blank=float(blank)))
+        except Exception:
+            logger.exception("follow-blank fallback warning failed")
+
+    def _show_follow_fallback_popup(self, body):
+        """Confirm / Don't-show-again for this session. Mirrors _show_clamp_popup."""
+        win = tk.Toplevel(self)
+        win.title(t("msg_follow_fb_title"))
+        win.transient(self)
+        win.resizable(False, False)
+        frm = ttk.Frame(win, padding=16)
+        frm.pack(fill="both", expand=True)
+        tk.Label(frm, text="⚠", font=("Arial", 20), fg="#d08000").pack(anchor="w")
+        tk.Label(frm, text=body, justify="left", wraplength=480).pack(anchor="w", pady=(4, 0))
+        btns = ttk.Frame(frm)
+        btns.pack(fill="x", pady=(14, 0))
+
+        def _dont_show():
+            self._follow_fb_suppressed = True
+            win.destroy()
+
+        ttk.Button(btns, text=t("btn_dont_show_again"), command=_dont_show).pack(side="left")
+        ttk.Button(btns, text=t("btn_confirm"), command=win.destroy).pack(side="right")
+        try:
+            win.grab_set()
+        except tk.TclError:
+            pass
+        win.update_idletasks()
+        try:
+            x = self.winfo_rootx() + (self.winfo_width() - win.winfo_width()) // 2
+            y = self.winfo_rooty() + (self.winfo_height() - win.winfo_height()) // 3
+            win.geometry(f"+{max(0, x)}+{max(0, y)}")
+        except Exception:
+            pass
+        self.wait_window(win)
 
     def refresh_point_status(self):
         """Surface Point ops measured from the mandrel whose Z falls off the
@@ -885,6 +1050,13 @@ class SpinningCamWindow(tk.Tk):
                                      justify="right", anchor="e", font=("Consolas", 10, "bold"))
         self.lbl_monitor.pack(side="right", padx=10)
 
+        # Loaded model, always on screen (user, 2026-10-24). Own label: lbl_info
+        # is rewritten by every tooltip and calculation.
+        self.lbl_model = tk.Label(frame_status, text="", bg="#333", fg="#8fd18f",
+                                  anchor="e", font=("Consolas", 10, "bold"))
+        self.lbl_model.pack(side="right", padx=10)
+        self.refresh_model_name()
+
         self.helper = UIHelper(self.lbl_info)
 
         # Sidebar | 3D view divider is draggable (PanedWindow sash). The
@@ -1160,12 +1332,11 @@ class SpinningCamWindow(tk.Tk):
         missing or none was ever set. Avoids asking for the file on every launch."""
         last = self.app.params.get("last_step_path", "")
         if last and os.path.isfile(last):
-            try:
-                self.app.load_step_file(last)
+            # No success box at every start-up; a failure is still shown.
+            if self.load_step_with_wait(last, announce=False):
                 logger.info(f"Auto-loaded last STEP: {last}")
                 return
-            except Exception as e:
-                logger.warning(f"Auto-load of last STEP failed ({e}); prompting.")
+            logger.warning("Auto-load of last STEP failed; prompting.")
         self.load_step_prompt()
 
     def _maybe_show_changelog(self):
@@ -1193,13 +1364,260 @@ class SpinningCamWindow(tk.Tk):
             except Exception as e:
                 logger.warning(f"Could not save changelog_seen_version: {e}")
 
+    def refresh_model_name(self):
+        """Show the loaded STEP's name in the title bar and the status bar."""
+        p = getattr(self.app, "step_file_path_global", "") or ""
+        name = os.path.splitext(os.path.basename(p))[0] if p else t("model_none")
+        text = f"{t('model_label')}: {name}"
+        want = getattr(self.app, "project_step_expected", "")
+        if want:
+            # A .ssp whose model could not be loaded: what is on screen is NOT
+            # what the program was made on — say it where it is always seen.
+            wname = os.path.splitext(os.path.basename(want.replace("\\", "/")))[0]
+            text += "   ⚠ " + t("model_expected").format(name=wname)
+        self.title(f"SoftSpinner V{APP_VERSION}  —  {text}")
+        if hasattr(self, "lbl_model"):
+            self.lbl_model.config(text=text, fg="#ff9a3c" if want else "#8fd18f")
+
+    def _ok_to_change_model(self):
+        """False (and says why) while rows are being locked: a lock is taken
+        from the current passes, and a model change under it would freeze the
+        old model's points into it (user: "don't let it", 2026-10-24)."""
+        if getattr(getattr(self, "ui_program", None), "_locking", False):
+            messagebox.showinfo(t("msg_wait_for_lock_title"), t("msg_wait_for_lock"),
+                                parent=self)
+            return False
+        return True
+
+    def _ask_missing_step(self, saved_path):
+        """A .ssp's STEP is not on this PC (or will not read): name it, let the
+        operator find it. Returns a path or None."""
+        name = os.path.basename(saved_path.replace("\\", "/"))
+        messagebox.showwarning(t("ssp_step_missing_title"),
+                               t("ssp_step_missing_msg").format(name=name, path=saved_path),
+                               parent=self)
+        start = self.app.step_file_path_global or self.app.params.get("last_step_path", "")
+        start_dir = os.path.dirname(start) if start and os.path.isdir(os.path.dirname(start)) else ""
+        picked = filedialog.askopenfilename(
+            parent=self, title=t("ssp_step_pick_title").format(name=name),
+            initialdir=start_dir or None, initialfile=name,
+            filetypes=[(t("fd_step_files"), "*.step;*.stp"), (t("fd_all_files"), "*.*")])
+        if not picked:
+            return None
+        if os.path.basename(picked).lower() != name.lower():
+            if not messagebox.askyesno(
+                    t("ssp_step_missing_title"),
+                    t("ssp_step_name_differs").format(picked=os.path.basename(picked), name=name),
+                    parent=self):
+                return None
+        return picked
+
+    def _locks_after_model_change(self, choice, locked, progress):
+        """Apply the operator's answer from model_change_locks_dialog to the
+        rows that were locked, AFTER the new model loaded and calculated.
+        Returns the line for the result box."""
+        import pass_lock
+        ops = self.app.params.get("operations", [])
+        _rows = lambda idxs: ", ".join(str(i + 1) for i in idxs)
+        if choice["action"] == "unlock":
+            done = pass_lock.unlock_ops(ops, locked)
+            return t("mcl_done_unlocked").format(rows=_rows(done))
+        if not choice["clearance"]:
+            return t("mcl_done_old_points").format(rows=_rows(locked))
+        progress("relock")
+        try:
+            relocked, unlocked = pass_lock.relock_for_new_model(
+                self.app.path_gen, self.app.params, locked)
+        except Exception:
+            # Never leave them sending the old model's points.
+            logger.exception("re-lock after model change failed; unlocking")
+            unlocked, relocked = pass_lock.unlock_ops(ops, locked), []
+        msg = []
+        if relocked:
+            msg.append(t("mcl_done_relocked").format(rows=_rows(relocked)))
+        if unlocked:
+            msg.append(t("mcl_done_unlocked_off").format(rows=_rows(unlocked)))
+        return "\n".join(msg)
+
+    def _open_wait_window(self, name, steps=3):
+        """The "Loading model … please wait" window (load_step_with_wait and
+        opening a .ssp). Holds the input grab and sets _loading_model so no
+        warning pop-up can appear over it. Returns a state dict; call
+        ``state["progress"](stage)`` and finally _close_wait_window(state).
+        Never leaves _loading_model set if building the window fails."""
+        self._loading_model = True
+        try:
+            win = tk.Toplevel(self)
+            win.title(t("step_load_title"))
+            win.resizable(False, False)
+            win.transient(self)
+            win.protocol("WM_DELETE_WINDOW", lambda: None)   # cannot be closed mid-load
+            frm = tk.Frame(win, padx=28, pady=20)
+            frm.pack(fill="both", expand=True)
+            tk.Label(frm, text=t("step_load_wait").format(name=name),
+                     font=("Segoe UI", 11, "bold"), justify="left").pack(anchor="w")
+            lbl_stage = tk.Label(frm, text="", font=("Segoe UI", 10), fg="#555",
+                                 justify="left")
+            lbl_stage.pack(anchor="w", pady=(10, 0))
+            bar = ttk.Progressbar(frm, mode="determinate", maximum=steps, length=320)
+            bar.pack(fill="x", pady=(10, 0))
+            win.update_idletasks()
+            x = self.winfo_rootx() + (self.winfo_width() - win.winfo_reqwidth()) // 2
+            y = self.winfo_rooty() + (self.winfo_height() - win.winfo_reqheight()) // 3
+            win.geometry(f"+{max(x, 0)}+{max(y, 0)}")
+            try:
+                win.grab_set()
+            except tk.TclError:
+                # Another window holds the grab. Load anyway — the main thread
+                # is busy until the end, so nothing can be clicked meanwhile
+                # either — but never leave a window that cannot be closed.
+                logger.warning("Loading window could not take the input grab")
+            win.focus_set()
+            self.config(cursor="watch")
+            win.config(cursor="watch")
+            win.update()
+        except Exception:
+            self._loading_model = False
+            raise
+
+        _stages = {"read": 1, "measure": 2, "calc": 3, "relock": 4}
+        reached = {"stage": None}
+
+        def _progress(stage):
+            reached["stage"] = stage
+            try:
+                lbl_stage.config(text=t("step_load_stage_" + stage))
+                bar["value"] = _stages.get(stage, 0)
+                # Repaint only — update() would also run the clicks queued meanwhile.
+                win.update_idletasks()
+            except tk.TclError:
+                pass
+
+        return {"win": win, "progress": _progress, "reached": reached}
+
+    def _close_wait_window(self, state):
+        """Close the wait window. Clicks made while the program was busy are
+        queued by Windows; let them arrive while the grab is still on it so
+        they are swallowed instead of landing on the main window."""
+        win = state["win"]
+        for step in (win.update, win.grab_release, win.destroy):
+            try:
+                step()
+            except Exception:
+                pass
+        self.config(cursor="")
+        self._loading_model = False
+
+    def load_step_with_wait(self, path, announce=True):
+        """Load a STEP behind a "please wait" window, then say plainly whether it
+        worked (field report 2026-10-24: operators could not tell if a new model
+        had loaded). The window holds the input grab for the whole load, so
+        nothing can be clicked or typed until it is over. Returns True on success.
+        ``announce=False`` skips the success box (start-up auto-load); a failure
+        is always shown."""
+        import pass_lock
+        name = os.path.basename(path)
+        if not self._ok_to_change_model():
+            return False
+
+        # Locked rows hold points made on the CURRENT model; ask before a
+        # different one replaces it (model_change_locks_dialog.py).
+        ops = self.app.params.get("operations", [])
+        locked = [i for i, o in enumerate(ops) if pass_lock.is_locked(o)]
+        cur = self.app.step_file_path_global or self.app.params.get("last_step_path", "")
+        _same = bool(cur) and (os.path.normcase(os.path.abspath(cur))
+                               == os.path.normcase(os.path.abspath(path)))
+        choice = None
+        if locked and not _same and os.path.isfile(path):
+            from ui.dialogs import model_change_locks_dialog
+            # The locks were made on the PROGRAM's model. When that one could
+            # not be loaded (project_step_expected), it is not the one on screen.
+            _made_on = getattr(self.app, "project_step_expected", "") or cur
+            old_name = (os.path.splitext(os.path.basename(_made_on.replace("\\", "/")))[0]
+                        if _made_on else t("model_none"))
+            _p = self.app.params
+            if _p.get("blank_radius_mode") == "suggested":
+                sheet_line = t("mcl_sheet_suggested").format(
+                    v=float(_p.get("blank_radius", 0.0) or 0.0))
+            else:
+                sheet_line = t("mcl_sheet_manual").format(
+                    v=float(_p.get("blank_radius_manual", _p.get("blank_radius", 0.0)) or 0.0))
+            choice = model_change_locks_dialog.ask(
+                self, locked, old_name, os.path.splitext(name)[0], sheet_line)
+            if choice is None:
+                return False                     # cancelled: nothing was loaded
+
+        wait = self._open_wait_window(name, steps=4 if choice else 3)
+        _progress = wait["progress"]
+        reached = wait["reached"]
+
+        ok, err, lock_msg, calc_failed = False, "", "", False
+        try:
+            try:
+                if not os.path.isfile(path):
+                    err = t("step_load_err_missing")
+                else:
+                    ok = bool(self.app.load_step_file(path, progress=_progress))
+                    if not ok:
+                        err = t("step_load_err_read")
+            except Exception as e:
+                logger.exception(f"STEP load failed: {path}")
+                ok, err = False, f"{type(e).__name__}: {e}"
+                # Past "read" the NEW model is already in; only the passes
+                # failed. The engine still holds the OLD model's passes (it
+                # replaces them only at the end of a calculation) — drop them
+                # so nothing can export them for the new part.
+                calc_failed = reached["stage"] in ("measure", "calc")
+                if calc_failed:
+                    self.app.path_gen.last_calculated_paths = []
+                    self.app.path_gen.last_calculated_sequence = []
+            if ok and choice:
+                lock_msg = self._locks_after_model_change(choice, locked, _progress)
+        finally:
+            self._close_wait_window(wait)
+        self.refresh_model_name()
+        if ok and choice and hasattr(self, "ui_program"):
+            try:
+                self.ui_program._after_lock_change()
+            except Exception:
+                logger.exception("lock list refresh after model change failed")
+
+        self._loading_model = True        # result box first, warnings after it
+        try:
+            self._announce_step_result(ok, calc_failed, announce, lock_msg, choice, name, path, err)
+        finally:
+            self._loading_model = False
+        return ok
+
+    def _announce_step_result(self, ok, calc_failed, announce, lock_msg, choice, name, path, err):
+        if ok:
+            if announce or lock_msg:
+                pr = self.app.mandrel_mgr.props
+                msg = t("step_load_ok_msg").format(
+                    name=name, h=pr.get("h", 0.0), br=pr.get("br", 0.0))
+                if lock_msg:
+                    msg += "\n\n" + lock_msg
+                show = messagebox.showwarning if choice and not (
+                    choice["action"] == "unlock" or choice["clearance"]) else messagebox.showinfo
+                show(t("step_load_ok_title"), msg, parent=self)
+        elif calc_failed:
+            messagebox.showerror(
+                t("step_load_calc_err_title"),
+                t("step_load_calc_err_msg").format(name=name, reason=err),
+                parent=self)
+        else:
+            messagebox.showerror(
+                t("step_load_err_title"),
+                t("step_load_err_msg").format(name=name, path=path, reason=err),
+                parent=self)
+
     def load_step_prompt(self):
         path = filedialog.askopenfilename(
             title=t("fd_open_step"),
             filetypes=[(t("fd_step_files"), "*.step;*.stp"), (t("fd_all_files"), "*.*")]
         )
         if path:
-            self.app.load_step_file(path)
+            self.load_step_with_wait(path)
             self.attributes('-topmost', True)
             self.update()
             self.attributes('-topmost', False)

@@ -1069,6 +1069,16 @@ class PathGenerator:
         self.last_op_end_z = {}  # op-index → CAM Z the op's last forming pass actually reaches
         self.last_blank_edge = []  # (contact_z, edge_radius) per forming pass — 3D blank-edge overlay
         self.last_op_reach = {}       # op-index → exit reach magnitude of last forming pass (#61)
+        # op-index → one dict per forming pass, in pass order: what THIS calculation
+        # really used — {"blank": blank radius, "follow_on": bool, "follow": the
+        # follow-blank reach or None (off / sheet used up / below the floor),
+        # "reach": the exit length commanded for the pass after pins —
+        # the same meaning as the Reach field; the clearance offset is applied to
+        # P3 afterwards, so the built stroke can differ by about the clearance}.
+        # RECORD ONLY, feeds no path
+        # (user, 2026-10-24: "show the blank radius an operation was calculated
+        # for and the reach follow-blank gave").
+        self.last_op_follow = {}
         self.last_op_end_angle = {}   # op-index → exit angle (deg from +X) of last forming pass (#61)
         self.last_clamp_warnings = []  # ops whose start_z sits inside the clamp zone (#62)
         self.last_flatness_warnings = []  # straight-line finishing ops over a non-constant-angle surface
@@ -1640,6 +1650,14 @@ class PathGenerator:
                             _s = _raw_len / _cur
                             p3_x *= _s
                             p3_z *= _s
+
+                if not is_finish:
+                    self.last_op_follow.setdefault(op_index, []).append({
+                        "blank": float(params.get("blank_radius", 0.0) or 0.0),
+                        "follow_on": bool(op.get("reach_follow_blank", False)),
+                        "follow": (None if _follow_reach is None else float(_follow_reach)),
+                        "reach": float(math.sqrt(p3_x ** 2 + p3_z ** 2)),
+                    })
 
                 # Record this pass's exit reach + angle for the LAST forming pass so the
                 # Program tab can show end-reach / end-angle beside Real End Z (#61).

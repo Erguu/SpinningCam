@@ -567,9 +567,7 @@ class ProcessTab(ScrollableTabBase):
                                "STEP veya STP formatında 3D mandrel modeli yükle. "
                                "Model yüklendikten sonra profil otomatik analiz edilir.")
 
-        self.helper.add_scale(self.content, self.app, "blank_radius", t("sc_blank_radius"), 50, 500, "all",
-                              "Sıvama işleminde kullanılan metal diskin (blank) yarıçapı (mm). "
-                              "3D görünümde başlangıç disk boyutunu belirler.")
+        self._build_sheet_radius()
         self.helper.add_spinbox(self.content, self.app, "final_part_thickness_on_mandrel", t("sp_part_thickness"), 0, 20, 0.1,
                                 "Oluşturulan parçanın hedef et kalınlığı (mm). "
                                 "Tüm paso yolları mandrel yüzeyinden bu kadar uzakta hesaplanır. "
@@ -672,6 +670,113 @@ class ProcessTab(ScrollableTabBase):
                                        fg="#004488", anchor="w", justify="left")
         self._proc_time_lbl.pack(anchor="w", pady=(3, 0))
         self.refresh_process_time()
+
+    # ── Sheet radius (user, 2026-10-24) ───────────────────────────────────────
+    # One number feeds the engine (params["blank_radius"]); the operator picks
+    # where it comes from — the typed MANUAL value, kept in the program and
+    # never reset, or the SUGGESTED one (base radius + 10 %, the old automatic
+    # guess that existing programs were tuned on). The last line says which one
+    # the passes on screen were really calculated with. Logic: main.py
+    # apply_blank_radius_mode.
+
+    def _build_sheet_radius(self):
+        p = self.app.params
+        f = ttk.Frame(self.content)
+        f.pack(fill="x", padx=10, pady=(2, 6))
+        tip = t("tip_sheet_radius")
+
+        row = ttk.Frame(f)
+        row.pack(fill="x")
+        ttk.Label(row, text=t("lbl_sheet_radius"), font=("Arial", 9, "bold")).pack(side="left")
+        ttk.Label(row, text="mm").pack(side="right", padx=(3, 0))
+        manual = p.get("blank_radius_manual", p.get("blank_radius", 0.0))
+        self._var_sheet_manual = tk.StringVar(value=f"{float(manual):.2f}")
+        e = ttk.Entry(row, textvariable=self._var_sheet_manual, width=10, justify="right")
+        e.pack(side="right")
+        e.bind("<Return>", self._on_sheet_manual)
+        e.bind("<FocusOut>", self._on_sheet_manual)
+        self.helper.register_param_var("blank_radius_manual", self._var_sheet_manual, e)
+        self.helper.bind_tooltip(e, tip)
+
+        row2 = ttk.Frame(f)
+        row2.pack(fill="x", pady=(2, 0))
+        self._var_sheet_mode = tk.StringVar(value=p.get("blank_radius_mode", "manual"))
+        rb_m = ttk.Radiobutton(row2, text=t("rb_sheet_manual"), value="manual",
+                               variable=self._var_sheet_mode, command=self._on_sheet_mode)
+        rb_m.pack(side="left")
+        self._rb_sheet_sugg = ttk.Radiobutton(row2, text="", value="suggested",
+                                              variable=self._var_sheet_mode,
+                                              command=self._on_sheet_mode)
+        self._rb_sheet_sugg.pack(side="left", padx=(10, 0))
+        for w in (rb_m, self._rb_sheet_sugg, f):
+            self.helper.bind_tooltip(w, tip)
+
+        self._lbl_sheet_used = tk.Label(f, text="", font=("Arial", 9), anchor="w",
+                                        justify="left", wraplength=320)
+        self._lbl_sheet_used.pack(fill="x", pady=(2, 0))
+        self.refresh_sheet_radius()
+
+    def _on_sheet_manual(self, event=None):
+        try:
+            v = float(self._var_sheet_manual.get())
+        except (ValueError, tk.TclError):
+            return
+        if v <= 0:
+            return
+        if float(self.app.params.get("blank_radius_manual", -1.0)) == v:
+            return
+        self.app.on_param_change("blank_radius_manual", v, "all")
+        self.refresh_sheet_radius()
+
+    def _on_sheet_mode(self):
+        mode = self._var_sheet_mode.get()
+        _sugg = getattr(self.app, "suggested_blank_radius", None)
+        if mode == "suggested" and (not callable(_sugg) or _sugg() is None):
+            self._var_sheet_mode.set("manual")      # no measured mandrel yet
+            return
+        if self.app.params.get("blank_radius_mode") == mode:
+            return
+        self.app.on_param_change("blank_radius_mode", mode, "all")
+        self.refresh_sheet_radius()
+
+    def refresh_sheet_radius(self):
+        """Re-read the sheet radius state: suggestion, choice, what the passes used."""
+        if not hasattr(self, "_lbl_sheet_used"):
+            return
+        try:
+            if not self._lbl_sheet_used.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        p = self.app.params
+        mode = p.get("blank_radius_mode", "manual")
+        if self._var_sheet_mode.get() != mode:
+            self._var_sheet_mode.set(mode)
+        try:
+            shown = float(self._var_sheet_manual.get())
+        except (ValueError, tk.TclError):
+            shown = None
+        man = p.get("blank_radius_manual")
+        if man is not None and shown != round(float(man), 2):
+            self._var_sheet_manual.set(f"{float(man):.2f}")
+        _sugg = getattr(self.app, "suggested_blank_radius", None)
+        s = _sugg() if callable(_sugg) else None
+        self._rb_sheet_sugg.config(
+            text=t("rb_sheet_suggested").format(v=("—" if s is None else f"{s:.1f}")))
+
+        used = getattr(self.app, "calc_blank_used", None)
+        names = {"manual": t("sheet_src_manual"), "suggested": t("sheet_src_suggested")}
+        if not used or used[1] is None:
+            self._lbl_sheet_used.config(text=t("sheet_used_none"), fg="#777")
+            return
+        txt = t("sheet_used").format(src=names.get(used[0], used[0]), v=float(used[1]))
+        now = (mode, p.get("blank_radius"))
+        stale = (used[0] != now[0] or now[1] is None
+                 or abs(float(used[1]) - float(now[1])) > 1e-6)
+        if stale:
+            self._lbl_sheet_used.config(text=txt + "\n" + t("sheet_used_stale"), fg="#c06000")
+        else:
+            self._lbl_sheet_used.config(text=txt, fg="#2e7d32")
 
     def refresh_process_time(self):
         """Update the sim process-time readout: real machining time (speed 1×) and
