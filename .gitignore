@@ -91,3 +91,6 @@ tool_geometry/*
 /*.STP
 *.ssp
 !deneme_mandrel.ssp   # keep the tracked example program
+
+# Backup copies of the program + session marker (autosave.py), per PC
+autosave/

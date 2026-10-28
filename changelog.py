@@ -17,6 +17,36 @@ characters (▸ ▦ ☑ are fine) — Tk 8.6 mishandles emoji such as 📍.
 """
 
 CHANGELOG = {
+    "1.042": [
+        ("A \"*\" in the title bar shows unsaved changes",
+         "The title shows the program's name. A \"*\" after it means something "
+         "is not saved yet. Camera, view switches and machine settings do not count.",
+         "Title bar"),
+        ("Save with Ctrl+S",
+         "Saves to the program's own .ssp file. A program with no file yet asks "
+         "for a name once. If a save fails, a message now says so.",
+         "Project ▸ Save"),
+        ("SoftSpinner asks before unsaved work is lost",
+         "Before opening another program, loading a different model or closing: "
+         "Save / Don't save / Cancel. Only when something is not saved.",
+         "Project ▸ Open Project, Load Model, closing the window"),
+        ("Changing the model shows what will happen first",
+         "Old model → new model, how many operations get new passes, the blank "
+         "radius, and that heights, reach and angles keep their mm values.",
+         "Project ▸ Load Model (.STEP)"),
+        ("Backup copies every 10 minutes, and before a model change",
+         "Only when there are unsaved changes. They go to the autosave folder; "
+         "your own .ssp is never changed by this. The newest 10 of each kind are kept.",
+         "Settings ▸ Backup copies"),
+        ("After a crash, the backup copy is offered at the next start",
+         "It opens under the program's own name and keeps the \"*\" until you save.",),
+        ("New Settings menu (next to View)",
+         "Language, backup copies (on/off, folder, minutes, how many), start "
+         "folders for the file windows, show hidden warnings again, What's New, "
+         "open the log folder. These belong to this PC, never to a program.",
+         "Settings"),
+        ("The File menu is now called Project; Language moved into Settings",),
+    ],
     "1.041": [
         ("Fixed: passes sometimes stayed on the old model after loading a new STEP",
          "If a model was loaded while the passes were still being calculated, "
@@ -56,7 +86,7 @@ CHANGELOG = {
          "Nothing is opened until you select the model: its name is shown and "
          "filled in. Cancel, or a model that cannot be read, leaves the program "
          "on screen as it was.",
-         "File ▸ Open Project"),
+         "Project ▸ Open Project"),
         ("Faster: the mandrel is measured only when it changes",
          "Changing the blank radius, Blank Z or the mandrel position no longer "
          "re-measures the mandrel (1-6 s each time), and loading a model "

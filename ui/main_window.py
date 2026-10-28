@@ -6,6 +6,7 @@ import sys
 import os
 import webbrowser
 import json
+import time
 
 from main import SpinningApp
 from ui.helpers_ui import UIHelper
@@ -145,6 +146,11 @@ class SpinningCamWindow(tk.Tk):
         self._create_menu()
 
         self.protocol("WM_DELETE_WINDOW", self.on_close)
+        # Ctrl+S = save to the program's own file (2026-10-28). Bound on the
+        # main window only: in a dialog it does nothing.
+        self.bind("<Control-s>", lambda _e: (self.save_project_quick(), "break")[1])
+        self.bind("<Control-S>", lambda _e: (self.save_project_quick(), "break")[1])
+        self.after(1000, self._watch_unsaved)
 
         # Re-assert the maximized state AFTER the PyVista window is shown and
         # Win32-embedded (embed_plotter, after 200 ms) — that reparenting
@@ -222,6 +228,8 @@ class SpinningCamWindow(tk.Tk):
         self._file_menu = tk.Menu(menubar, tearoff=0)
         menubar.add_cascade(label=t("menu_file"), menu=self._file_menu)
         self._file_menu.add_command(label=t("menu_open_project"), command=self.open_project_action)
+        self._file_menu.add_command(label=t("menu_save"), accelerator="Ctrl+S",
+                                    command=self.save_project_quick)
         self._file_menu.add_command(label=t("menu_save_project"), command=self.save_project_action)
         self._file_menu.add_separator()
         self._file_menu.add_command(label=t("menu_load_model"), command=self.load_step_prompt)
@@ -271,17 +279,9 @@ class SpinningCamWindow(tk.Tk):
                                   variable=self.var_ontop_menu, command=toggle_ontop_menu)
         view_menu.add_command(label=t("menu_reset_camera"), command=lambda: self.app.plotter.reset_camera())
 
-        # Language Menu
-        lang_menu = tk.Menu(menubar, tearoff=0)
-        menubar.add_cascade(label=t("menu_language"), menu=lang_menu)
-        self._lang_var = tk.StringVar(value=get_language())
-        for code in LANGUAGES:
-            lang_menu.add_radiobutton(
-                label=LANGUAGE_NAMES[code],
-                value=code,
-                variable=self._lang_var,
-                command=lambda c=code: self._change_language(c)
-            )
+        # Settings: one click opens SoftSpinner's own settings, language
+        # included (user, 2026-10-28: next to View, before Help).
+        menubar.add_command(label=t("menu_app_settings"), command=self.open_app_settings)
 
         # Help Menu
         help_menu = tk.Menu(menubar, tearoff=0)
@@ -334,12 +334,20 @@ class SpinningCamWindow(tk.Tk):
         self.lbl_info.config(text=t("status_ready"))
 
     def open_project_action(self):
+        if not self._ok_to_change_model():
+            return
+        if not self._ok_to_drop_program("uns_why_open"):
+            return
         path = filedialog.askopenfilename(
-            title=t("fd_open_project"),
+            title=t("fd_open_project"), initialdir=self._start_dir("project"),
             filetypes=[(t("fd_spinning_project"), "*.ssp"), (t("fd_all_files"), "*.*")]
         )
-        if path and not self._ok_to_change_model():
-            return
+        if path:
+            self._open_project_path(path)
+
+    def _open_project_path(self, path, announce=True):
+        """Open one .ssp (after the questions). Returns True when it opened."""
+        _loaded = False
         if path:
              # A program stores the whole params dict, machine settings included.
              # Those stay as the operator has them unless they say otherwise here
@@ -415,8 +423,13 @@ class SpinningCamWindow(tk.Tk):
                          self.ui_program.clear_undo_history()
                          self.ui_program.refresh_ops_tree()
                          self.ui_program.refresh_pass_info()
-                     messagebox.showinfo(t("msg_project_loaded_title"),
-                                         t("msg_project_loaded").format(os.path.basename(path)))
+                     # The reference for "*": the program as opened, AFTER the
+                     # fields were refreshed from it.
+                     self.app.mark_program_saved(path)
+                     self._refresh_title()
+                     if announce:
+                         messagebox.showinfo(t("msg_project_loaded_title"),
+                                             t("msg_project_loaded").format(os.path.basename(path)))
                      if self.app.project_step_expected:
                          cur = self.app.step_file_path_global
                          messagebox.showwarning(
@@ -428,20 +441,79 @@ class SpinningCamWindow(tk.Tk):
              finally:
                  # Result boxes first; the follow-blank warning (deferred) after.
                  self._loading_model = False
+        return bool(_loaded)
 
-    def save_project_action(self):
+    def _sync_all_fields(self):
+        """Typed values that are still in a field (no focus-out yet) go into
+        params - before saving, and before asking whether anything changed."""
         if hasattr(self, 'ui_machine'): self.ui_machine.sync_params()
         if hasattr(self, 'ui_process'): self.ui_process.sync_params()
         if hasattr(self, 'ui_program'): self.ui_program._flush_entries()
 
+    def save_project_action(self):
+        """Project > Save As. Returns True when the program was saved."""
+        self._sync_all_fields()
+        cur = self.app.project_path
         path = filedialog.asksaveasfilename(
             title=t("fd_save_project"),
             defaultextension=".ssp",
-            filetypes=[(t("fd_spinning_project"), "*.ssp")]
+            filetypes=[(t("fd_spinning_project"), "*.ssp")],
+            initialdir=os.path.dirname(cur) if cur else self._start_dir("project"),
+            initialfile=os.path.basename(cur) if cur else None,
         )
-        if path:
-            self.app.save_project(path)
-            self.lbl_info.config(text=f"Saved Project: {os.path.basename(path)}")
+        if not path:
+            return False
+        return self._save_to(path)
+
+    def save_project_quick(self):
+        """Project > Save / Ctrl+S: to the program's own file, or Save As when it
+        has none yet. Returns True when the program was saved."""
+        self._sync_all_fields()
+        path = self.app.project_path
+        if not path:
+            return self.save_project_action()
+        return self._save_to(path)
+
+    def _save_to(self, path):
+        if not self.app.save_project(path):
+            messagebox.showerror(t("uns_save_failed_title"),
+                                 t("uns_save_failed").format(path=path), parent=self)
+            return False
+        self.app.mark_program_saved(path)
+        self.lbl_info.config(text=f"Saved Project: {os.path.basename(path)}")
+        self._refresh_title()
+        return True
+
+    def _start_dir(self, kind):
+        """Settings start folder for "project" / "model" / "export";
+        None (= Windows' last-used folder, as before) when not set or gone."""
+        d = (self.app.params.get(f"pref_start_dir_{kind}") or "").strip()
+        return d if d and os.path.isdir(d) else None
+
+    def _program_name(self):
+        p = self.app.project_path
+        return os.path.basename(p) if p else t("program_untitled")
+
+    def _ok_to_drop_program(self, why_key):
+        """Before the program on screen is replaced or closed: when it has
+        unsaved changes, ask Save / Don't save / Cancel. True = go on."""
+        self._sync_all_fields()
+        if not self.app.has_unsaved_changes():
+            return True
+        from ui.dialogs import unsaved_dialog
+        ans = unsaved_dialog.ask_save(self, self._program_name(), t(why_key))
+        if ans == "save":
+            return self.save_project_quick()
+        return ans == "discard"
+
+    def _watch_unsaved(self):
+        """Once a second: keep the "*" in the title bar up to date (about 2 ms
+        for a large program; nothing is written)."""
+        try:
+            self._refresh_title()
+        except Exception:
+            logger.exception("unsaved-changes check failed")
+        self.after(1000, self._watch_unsaved)
 
     def open_tool_library(self):
         dlg = ToolManager(self, self)
@@ -1325,7 +1397,147 @@ class SpinningCamWindow(tk.Tk):
     def _startup_tasks(self):
         """Auto-load the last STEP (no prompt), then show the changelog if it's a new version."""
         self._auto_load_step()
+        # The reference for "*": the program as it came back from the last
+        # session. It has no .ssp of its own until it is saved.
+        self.app.mark_program_saved()
+        self._refresh_title()
+        self._start_backups()
         self._maybe_show_changelog()
+
+    # ── backup copies (autosave.py) ──────────────────────────────────────
+    def _start_backups(self):
+        """Offer the last session's backup when it did not close normally,
+        then mark this session as running and start the timer."""
+        import autosave
+        rec = None
+        try:
+            rec = autosave.find_recovery(self.app.get_base_path())
+        except Exception:
+            logger.exception("backup recovery check failed")
+        self._session_start = time.time()
+        self._last_backup_fp = None
+        self._backup_after_id = None
+        self._apply_backup_settings()
+        if rec:
+            self._offer_recovery(rec)
+
+    # ── Settings menu (ui/dialogs/app_settings_dialog.py) ──────────────
+    def open_app_settings(self):
+        from ui.dialogs import app_settings_dialog
+        vals = app_settings_dialog.ask(
+            self, self.app.params, self.app.get_base_path(),
+            on_reset_messages=self._reset_hidden_messages,
+            on_whats_new=self._show_whats_new,
+            language=get_language())
+        if vals is None:
+            return
+        lang = vals.pop("language", None)
+        self.app.params.update(vals)
+        try:
+            self.app.save_settings_json()
+        except Exception:
+            logger.exception("settings.json not written after Settings")
+        self._apply_backup_settings()
+        if lang and lang != get_language():
+            self._change_language(lang)         # rebuilds the menus and tabs
+
+    # Session "Don't show again" switches of the warning pop-ups.
+    _HIDDEN_MESSAGE_FLAGS = ("_clamp_popup_suppressed", "_flatness_popup_suppressed",
+                             "_tc_popup_suppressed", "_follow_fb_suppressed")
+
+    def _reset_hidden_messages(self):
+        for flag in self._HIDDEN_MESSAGE_FLAGS:
+            setattr(self, flag, False)
+
+    def _show_whats_new(self, master=None):
+        """The What's New window for the last 3 versions, on demand. Returns
+        the window (None when there is nothing to show)."""
+        import changelog
+        from ui.dialogs.changelog_window import ChangelogWindow
+        cur = changelog._parse(APP_VERSION)
+        vers = sorted((v for v in changelog.CHANGELOG if changelog._parse(v) <= cur),
+                      key=changelog._parse, reverse=True)[:3]
+        if not vers:
+            return None
+        sections = [(v, changelog.CHANGELOG[v]) for v in vers]
+        return ChangelogWindow(master or self, APP_VERSION, sections, self._on_changelog_confirm)
+
+    def _apply_backup_settings(self):
+        """(Re)start the backup timer and the running-marker from the current
+        Settings. Called at start-up and after Settings > OK."""
+        import autosave
+        base = self.app.get_base_path()
+        on, folder, minutes, _keep = autosave.settings(self.app.params, base)
+        if getattr(self, "_backup_after_id", None):
+            try:
+                self.after_cancel(self._backup_after_id)
+            except Exception:
+                pass
+            self._backup_after_id = None
+        try:
+            if on:
+                autosave.start_session(base, folder, now=self._session_start)
+            else:
+                autosave.end_session(base)      # no copies: nothing to recover
+        except Exception:
+            logger.exception("backup marker could not be written")
+        if on:
+            self._backup_after_id = self.after(minutes * 60 * 1000, self._backup_tick)
+
+    def _offer_recovery(self, path):
+        import autosave
+        orig = autosave.backup_of(path)
+        when = time.strftime("%H:%M  %d.%m.%Y", time.localtime(os.path.getmtime(path)))
+        name = os.path.basename(orig) if orig else t("program_untitled")
+        if not messagebox.askyesno(t("rec_title"),
+                                   t("rec_msg").format(name=name, when=when),
+                                   icon="warning", parent=self):
+            return
+        if not self._open_project_path(path, announce=False):
+            return
+        # Back under the program's own name, NOT the backup's - Ctrl+S must
+        # not save into the backup folder. Still unsaved: the copy is newer
+        # than the program's file.
+        self.app.project_path = orig
+        self.app._saved_fingerprint = "recovered"
+        self._refresh_title()
+        messagebox.showinfo(t("rec_title"), t("rec_done").format(name=name), parent=self)
+
+    def _backup_busy(self):
+        return (getattr(self, "_loading_model", False)
+                or getattr(getattr(self, "ui_program", None), "_locking", False))
+
+    def _write_backup(self, kind):
+        """One backup copy now. Fields are NOT flushed: a timer must not
+        commit a number the operator is still typing."""
+        import autosave
+        try:
+            on, folder, _m, keep = autosave.settings(self.app.params, self.app.get_base_path())
+            if not on:
+                return None
+            path = autosave.write_backup(
+                folder, kind, self.app.params,
+                self.app.gui_pass_overrides, self.app.step_file_path_global,
+                self.app.project_path, keep=keep)
+            logger.info("Backup copy (%s): %s", kind, path)
+            return path
+        except Exception:
+            logger.exception("Backup copy (%s) failed", kind)
+            return None
+
+    def _backup_tick(self):
+        import autosave
+        try:
+            if not self._backup_busy() and self.app.has_unsaved_changes():
+                fp = self.app.program_fingerprint()
+                if fp != self._last_backup_fp and self._write_backup("auto"):
+                    self._last_backup_fp = fp
+                    self.lbl_info.config(text=t("status_backup_saved").format(
+                        time=time.strftime("%H:%M")))
+        finally:
+            on, _f, minutes, _k = autosave.settings(self.app.params, self.app.get_base_path())
+            self._backup_after_id = (self.after(minutes * 60 * 1000, self._backup_tick)
+                                     if on else None)
 
     def _auto_load_step(self):
         """Load the last-used STEP automatically if it still exists; only prompt if it's
@@ -1375,9 +1587,22 @@ class SpinningCamWindow(tk.Tk):
             # what the program was made on — say it where it is always seen.
             wname = os.path.splitext(os.path.basename(want.replace("\\", "/")))[0]
             text += "   ⚠ " + t("model_expected").format(name=wname)
-        self.title(f"SoftSpinner V{APP_VERSION}  —  {text}")
+        self._title_model_text = text
+        self._refresh_title()
         if hasattr(self, "lbl_model"):
             self.lbl_model.config(text=text, fg="#ff9a3c" if want else "#8fd18f")
+
+    def _refresh_title(self):
+        """Title: program name, "*" when it has unsaved changes, then the model."""
+        star = "*" if self.app.has_unsaved_changes() else ""
+        parts = [f"SoftSpinner V{APP_VERSION}", f"{self._program_name()}{star}"]
+        model = getattr(self, "_title_model_text", "")
+        if model:
+            parts.append(model)
+        title = "  —  ".join(parts)
+        if title != getattr(self, "_last_title", None):
+            self._last_title = title
+            self.title(title)
 
     def _ok_to_change_model(self):
         """False (and says why) while rows are being locked: a lock is taken
@@ -1400,7 +1625,7 @@ class SpinningCamWindow(tk.Tk):
         start_dir = os.path.dirname(start) if start and os.path.isdir(os.path.dirname(start)) else ""
         picked = filedialog.askopenfilename(
             parent=self, title=t("ssp_step_pick_title").format(name=name),
-            initialdir=start_dir or None, initialfile=name,
+            initialdir=start_dir or self._start_dir("model"), initialfile=name,
             filetypes=[(t("fd_step_files"), "*.step;*.stp"), (t("fd_all_files"), "*.*")])
         if not picked:
             return None
@@ -1528,13 +1753,16 @@ class SpinningCamWindow(tk.Tk):
         _same = bool(cur) and (os.path.normcase(os.path.abspath(cur))
                                == os.path.normcase(os.path.abspath(path)))
         choice = None
-        if locked and not _same and os.path.isfile(path):
-            from ui.dialogs import model_change_locks_dialog
-            # The locks were made on the PROGRAM's model. When that one could
+        # A DIFFERENT model replacing one that is on screen (not the start-up
+        # auto-load, not the first model): always say what happens (user,
+        # 2026-10-28 - "programs warn before big changes").
+        if not _same and os.path.isfile(path) and (cur or locked):
+            # The passes were made on the PROGRAM's model. When that one could
             # not be loaded (project_step_expected), it is not the one on screen.
             _made_on = getattr(self.app, "project_step_expected", "") or cur
             old_name = (os.path.splitext(os.path.basename(_made_on.replace("\\", "/")))[0]
                         if _made_on else t("model_none"))
+            new_name = os.path.splitext(name)[0]
             _p = self.app.params
             if _p.get("blank_radius_mode") == "suggested":
                 sheet_line = t("mcl_sheet_suggested").format(
@@ -1542,10 +1770,30 @@ class SpinningCamWindow(tk.Tk):
             else:
                 sheet_line = t("mcl_sheet_manual").format(
                     v=float(_p.get("blank_radius_manual", _p.get("blank_radius", 0.0)) or 0.0))
-            choice = model_change_locks_dialog.ask(
-                self, locked, old_name, os.path.splitext(name)[0], sheet_line)
-            if choice is None:
-                return False                     # cancelled: nothing was loaded
+            if locked:
+                # The locks window is the model question here; the save
+                # question comes first, on its own.
+                if announce and not self._ok_to_drop_program("uns_why_model"):
+                    return False
+                from ui.dialogs import model_change_locks_dialog
+                choice = model_change_locks_dialog.ask(
+                    self, locked, old_name, new_name, sheet_line)
+                if choice is None:
+                    return False                     # cancelled: nothing was loaded
+            elif announce:
+                from ui.dialogs import unsaved_dialog
+                self._sync_all_fields()
+                n_on = sum(1 for o in ops if o.get("enabled", True))
+                ans = unsaved_dialog.ask_model_change(
+                    self, old_name, new_name, n_on, sheet_line,
+                    self.app.has_unsaved_changes(), self._program_name())
+                if ans is None:
+                    return False
+                if ans == "save" and not self.save_project_quick():
+                    return False                     # not saved: nothing was loaded
+            # The state before the change, whatever was answered above
+            # (backup copy, never the program's own file).
+            self._write_backup("model")
 
         wait = self._open_wait_window(name, steps=4 if choice else 3)
         _progress = wait["progress"]
@@ -1613,7 +1861,7 @@ class SpinningCamWindow(tk.Tk):
 
     def load_step_prompt(self):
         path = filedialog.askopenfilename(
-            title=t("fd_open_step"),
+            title=t("fd_open_step"), initialdir=self._start_dir("model"),
             filetypes=[(t("fd_step_files"), "*.step;*.stp"), (t("fd_all_files"), "*.*")]
         )
         if path:
@@ -1657,11 +1905,16 @@ class SpinningCamWindow(tk.Tk):
                                    t("restore_confirm").format(name=os.path.basename(path)),
                                    parent=self):
             return
+        # Asked BEFORE the copy: a Cancel here must leave the settings alone.
+        if not self._ok_to_drop_program("uns_why_close"):
+            return
         startup_repair.restore_backup(base, path)
         self._settings_restored = True
-        self.on_close()
+        self.on_close(ask=False)
 
-    def on_close(self):
+    def on_close(self, ask=True):
+        if ask and not self._ok_to_drop_program("uns_why_close"):
+            return                       # Cancel: SoftSpinner stays open
         if hasattr(self, 'ui_machine'):
             self.ui_machine.sync_params()
         if hasattr(self, 'ui_program'):
@@ -1669,6 +1922,11 @@ class SpinningCamWindow(tk.Tk):
         # A restored backup must not be overwritten by this session's state.
         if not getattr(self, "_settings_restored", False):
             self.app.save_settings_json()
+        try:
+            import autosave
+            autosave.end_session(self.app.get_base_path())   # closed normally
+        except Exception:
+            pass
         try: self.app.plotter.close()
         except: pass
         self.destroy()
@@ -1829,7 +2087,7 @@ class SpinningCamWindow(tk.Tk):
         path = filedialog.asksaveasfilename(
              defaultextension=".nc",
              filetypes=[(t("fd_gcode_files"), "*.nc"), (t("fd_all_files"), "*.*")],
-             title=t("fd_save_gcode"),
+             title=t("fd_save_gcode"), initialdir=self._start_dir("export"),
              initialfile="EMS_Spinning.nc"
         )
         if path:
@@ -1930,7 +2188,7 @@ class SpinningCamWindow(tk.Tk):
         path = filedialog.asksaveasfilename(
             defaultextension=".pdf",
             filetypes=[(t("fd_pdf_files"), "*.pdf"), (t("fd_all_files"), "*.*")],
-            title=t("fd_export_pdf"),
+            title=t("fd_export_pdf"), initialdir=self._start_dir("export"),
             initialfile="SpinningCam_OperationSheet.pdf"
         )
         if path:
@@ -1984,7 +2242,7 @@ class SpinningCamWindow(tk.Tk):
         path = filedialog.asksaveasfilename(
             defaultextension=".stl",
             filetypes=[(t("fd_stl_files"), "*.stl"), (t("fd_all_files"), "*.*")],
-            title=t("fd_export_stl"),
+            title=t("fd_export_stl"), initialdir=self._start_dir("export"),
             initialfile="SpinningCam_PartPreview.stl"
         )
         if path:
@@ -2011,7 +2269,7 @@ class SpinningCamWindow(tk.Tk):
         csv_path = filedialog.asksaveasfilename(
             defaultextension=".csv",
             filetypes=[(t("fd_csv_files"), "*.csv"), (t("fd_all_files"), "*.*")],
-            title=t("fd_save_csv"),
+            title=t("fd_save_csv"), initialdir=self._start_dir("export"),
             initialfile=default_name
         )
 
@@ -2289,7 +2547,7 @@ class SpinningCamWindow(tk.Tk):
         scl_path = filedialog.asksaveasfilename(
             defaultextension=".scl",
             filetypes=[(t("fd_scl_files"), "*.scl"), (t("fd_all_files"), "*.*")],
-            title=t("fd_save_scl"),
+            title=t("fd_save_scl"), initialdir=self._start_dir("export"),
             initialfile=default_name
         )
         if not scl_path:

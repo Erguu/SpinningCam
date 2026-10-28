@@ -57,6 +57,8 @@ NOT_SHIPPED = [
     "spinning_cam.log",  # runtime log
     "spinning_output.nc",# generated g-code output
     "ops_library.json",  # user's operation library (#71), created at runtime
+    "autosave",          # backup copies of the program + session marker, created at runtime
+    "session_running.json",  # autosave.py marker inside autosave/, created at runtime
 ]
 
 # ── Modules that MUST be importable in the frozen exe ───────────────────────────
@@ -98,6 +100,10 @@ CRITICAL_MODULES = [
     "ui.dialogs.send_report",         # "Send Report to Devs" UI, lazily imported
     "startup_repair",                 # repairs settings.json after a startup crash, lazily imported
     "ui.dialogs.model_change_locks_dialog",  # locked rows on a new STEP, lazily imported
+    "unsaved_changes",                # "*" in the title / save questions, lazily imported
+    "ui.dialogs.unsaved_dialog",      # Save / Don't save / model-change window, lazily imported
+    "autosave",                       # backup copies + crash recovery, lazily imported
+    "ui.dialogs.app_settings_dialog", # File > Settings window, lazily imported
 ]
 
 

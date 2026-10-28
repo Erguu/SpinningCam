@@ -3334,6 +3334,60 @@ the tool library from the machine the program came from
 (Tools ▸ Export / Import).
 
 
+SAVING A PROGRAM — and the questions before big changes
+════════════════════════════════════════════════════════════════
+Project ▸ Save (Ctrl+S) saves to the program's own .ssp file. A
+program that has no file yet asks for a name the first time.
+Project ▸ Save Project As… saves a copy under a new name; from then
+on Ctrl+S saves to that new file.
+
+The title bar shows the program's name. A "*" after it means
+there are changes that are not saved yet. Undoing back to the
+saved state makes the "*" go away again. Camera, view switches,
+colours and machine settings do not count — they are not part
+of the program.
+
+When there are unsaved changes, SoftSpinner asks before it
+replaces or closes the program:  opening another program,
+loading a different model, closing SoftSpinner.
+  Save        — save first, then go on
+  Don't save  — go on; the changes are lost
+  Cancel      — nothing happens
+
+Loading a DIFFERENT model always shows one window first: old →
+new model, how many operations get new passes, the blank radius
+that will be used, and that heights / reach / angles keep their
+mm values (they are not scaled). With unsaved changes it offers
+"Save, then change". With locked rows the locked-rows window is
+shown instead (after the save question).
+
+BACKUP COPIES (the "autosave" folder next to SoftSpinner)
+Every 10 minutes (Settings menu), when there are unsaved changes,
+a copy of the program goes to the autosave folder. A copy is also made just
+before a different model is loaded. Your own .ssp file is never
+touched by this — only Save / Ctrl+S writes it. The newest 10
+copies of each kind are kept (auto_… and model_…); a copy opens
+like any program (Project ▸ Open Project).
+
+If SoftSpinner did not close normally (crash, power cut), the next
+start asks whether to open the newest copy from that session. It
+opens under the program's own name and stays "*" until you save.
+
+SETTINGS (the Settings menu, next to View) — SoftSpinner on THIS PC
+Not machine settings (Machine tab), not program settings: nothing
+here goes into a .ssp, and opening a program never changes it.
+  Language        English / Türkçe / Español (was its own menu)
+  Backup copies   on/off, folder (Open folder shows it), every how
+                  many minutes, how many copies of each kind to keep
+  Start folders   where Open Project, Load Model and the exports
+                  start looking. Empty = the last folder Windows
+                  remembers (as before).
+  Hidden messages "Show hidden warnings again" brings back the
+                  warnings you hid with "Don't show again" this
+                  session; "Show What's New" opens the news window.
+  When something goes wrong — "Open log folder" (spinning_cam.log).
+
+
 OPENING A SAVED PROGRAM (.ssp)
 ════════════════════════════════════════════════════════════════
 A program file also carries the machine settings that were in
@@ -3937,6 +3991,61 @@ operasyonları adıyla söyler.
 Çözüm: takımı Takımlar penceresinden ekleyin ya da programın
 geldiği makinenin takım kütüphanesini içe aktarın
 (Takımlar ▸ Dışa / İçe Aktar).
+
+
+PROGRAMI KAYDETME — ve büyük değişikliklerden önceki sorular
+════════════════════════════════════════════════════════════════
+Proje ▸ Kaydet (Ctrl+S) programı kendi .ssp dosyasına kaydeder.
+Henüz dosyası olmayan bir program ilk seferde isim sorar.
+Proje ▸ Projeyi Farklı Kaydet… yeni bir isimle kopya kaydeder;
+bundan sonra Ctrl+S o yeni dosyaya kaydeder.
+
+Başlık çubuğu programın adını gösterir. Arkasındaki "*" henüz
+kaydedilmemiş değişiklikler olduğu anlamına gelir. Geri alarak
+kaydedilmiş hâle dönerseniz "*" yine kaybolur. Kamera, görünüm
+anahtarları, renkler ve makine ayarları sayılmaz — bunlar
+programın parçası değildir.
+
+Kaydedilmemiş değişiklik varsa SoftSpinner programı değiştirmeden
+veya kapatmadan önce sorar: başka program açma, farklı model
+yükleme, SoftSpinner'ı kapatma.
+  Kaydet      — önce kaydet, sonra devam et
+  Kaydetme    — devam et; değişiklikler kaybolur
+  İptal       — hiçbir şey olmaz
+
+FARKLI bir model yüklemek her zaman önce bir pencere gösterir:
+eski → yeni model, kaç operasyonun yeni pas alacağı, kullanılacak
+sac (blank) yarıçapı ve yükseklik / reach / açıların mm değerlerini
+koruduğu (ölçeklenmezler). Kaydedilmemiş değişiklik varsa
+"Kaydet, sonra değiştir" seçeneği çıkar. Kilitli satır varsa onun
+yerine kilitli satırlar penceresi gelir (kaydetme sorusundan sonra).
+
+YEDEK KOPYALAR (SoftSpinner'ın yanındaki "autosave" klasörü)
+Kaydedilmemiş değişiklik varken her 10 dakikada bir (Ayarlar menüsü)
+programın kopyası autosave klasörüne kaydedilir. Farklı bir model yüklenmeden
+hemen önce de bir kopya alınır. Kendi .ssp dosyanıza bu yolla
+DOKUNULMAZ — onu yalnızca Kaydet / Ctrl+S yazar. Her türden en yeni
+10 kopya saklanır (auto_… ve model_…); bir kopya her program gibi
+açılır (Proje ▸ Proje Aç).
+
+SoftSpinner normal kapanmadıysa (çökme, elektrik kesintisi), bir
+sonraki açılışta o oturumun en yeni kopyasını açmak isteyip
+istemediğiniz sorulur. Kopya programın kendi adıyla açılır ve siz
+kaydedene kadar "*" ile kalır.
+
+AYARLAR (Görünüm'ün yanındaki Ayarlar menüsü) — BU PC'deki SoftSpinner
+Makine ayarları (Makine sekmesi) ve program ayarları değil: buradaki
+hiçbir şey .ssp'ye girmez, program açmak da bunları değiştirmez.
+  Dil                English / Türkçe / Español (eskiden ayrı menüydü)
+  Yedek kopyalar     aç/kapa, klasör (Klasörü aç gösterir), kaç
+                     dakikada bir, her türden kaç kopya saklanacağı
+  Başlangıç klasörleri  Proje Aç, Model Yükle ve dışa aktarmaların
+                     açıldığı klasör. Boş = Windows'un hatırladığı
+                     son klasör (eskisi gibi).
+  Gizlenen mesajlar  "Gizlenen uyarıları yine göster" bu oturumda
+                     "Bir daha gösterme" dediğiniz uyarıları geri
+                     getirir; "Yenilikleri göster" haber penceresini açar.
+  Bir sorun olduğunda — "Kayıt (log) klasörünü aç" (spinning_cam.log).
 
 
 KAYITLI PROGRAM (.ssp) AÇMA

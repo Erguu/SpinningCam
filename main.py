@@ -57,6 +57,11 @@ class SpinningApp:
         self.calc_blank_used = None      # (mode, value) the shown passes used
         self._calc_blank_pending = None
         self.project_step_expected = ""  # .ssp's STEP that could not be loaded
+        # Unsaved-changes check (2026-10-28): the .ssp on screen ("" = never
+        # saved) and the fingerprint of the program when it was last saved or
+        # opened. None = no reference yet (start-up still loading).
+        self.project_path = ""
+        self._saved_fingerprint = None
         # Bumped when the model changes under a running calculation; a result
         # tagged with an older number is thrown away (see discard_background_calc).
         self._calc_gen = 0
@@ -2365,11 +2370,31 @@ class SpinningApp:
             except Exception as e:
                 logger.error(f"G-Code save failed: {e}", exc_info=True)
 
+    def program_fingerprint(self):
+        import unsaved_changes
+        return unsaved_changes.fingerprint(self.params, self.gui_pass_overrides,
+                                           self.step_file_path_global)
+
+    def mark_program_saved(self, path=None):
+        """The program on screen now matches a file (saved or opened), or is
+        the reference to compare against (start-up). ``path=None`` keeps the
+        current file name."""
+        if path is not None:
+            self.project_path = path
+        self._saved_fingerprint = self.program_fingerprint()
+
+    def has_unsaved_changes(self):
+        if self._saved_fingerprint is None:
+            return False
+        return self.program_fingerprint() != self._saved_fingerprint
+
     def save_project(self, filepath):
         if filepath:
             try:
                 with open(filepath, "w") as f: 
-                    json.dump({"params": self.params, "overrides": self.gui_pass_overrides, "step": self.step_file_path_global}, f)
+                    # "pref_" = Settings menu: this PC's folders, not the program's.
+                    _params = {k: v for k, v in self.params.items() if not k.startswith("pref_")}
+                    json.dump({"params": _params, "overrides": self.gui_pass_overrides, "step": self.step_file_path_global}, f)
                 logger.info(f"Project saved to {filepath}")
                 return True
             except Exception as e:
@@ -2428,7 +2453,11 @@ class SpinningApp:
                     _view_prefs = {k: self.params.get(k)
                                    for k in _VIEW_ONLY_PREF_KEYS
                                    if k in self.params}
-                    loaded_params = d.get("params", {})
+                    # Settings menu ("pref_" keys: backup copies, start
+                    # folders) belong to this PC, never to a program: an old
+                    # .ssp must not move the backup folder.
+                    loaded_params = {k: v for k, v in d.get("params", {}).items()
+                                     if not k.startswith("pref_")}
 
                     from machine_loader import diff_machine_params, strip_machine_params
                     _conflicts = diff_machine_params(self.params, loaded_params)

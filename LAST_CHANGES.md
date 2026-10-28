@@ -5,6 +5,41 @@ Sorun çıkarsa buraya bak — hangi satır değişti, neden, ne bekleniyor.
 
 ---
 
+## 2026-10-28 — v1.042: kaydedilmemiş değişiklik "*", Ctrl+S, kaydetme soruları, yedek kopyalar, Ayarlar menüsü
+
+**İstek (kullanıcı):** "programlar büyük değişiklikten önce uyarır" (örn. farklı STEP
+mandrel) + otomatik kayıt + değiştirilebilir ayarlar için bir yer.
+
+1. **"*" başlıkta:** `unsaved_changes.py` parmak izi = `save_project`'in yazdığı EKSİ
+   makine anahtarları + görünüm/kamera/oturum/`pref_` anahtarları. Hiçbir düzenleme
+   kendini bildirmez; saniyede bir karşılaştırılır (~2 ms). Referans: başlangıç,
+   açma (alanlar tazelendikten SONRA), kaydetme. **Ölçüldü:** 7 golden programda
+   hesap + reçete parmak izini değiştirmiyor.
+2. **Kaydet / Ctrl+S** (`main_window.save_project_quick`); başarısız kayıt artık
+   hata kutusu (eskiden sessizdi).
+3. **Kaydet / Kaydetme / İptal** sorusu: program açma, farklı model, kapatma
+   (`_ok_to_drop_program`). Ayar yedeği geri yüklemede soru kopyalamadan ÖNCE.
+4. **Model değişimi penceresi** her zaman (eski→yeni, açık op sayısı, blank yarıçapı,
+   mm ölçeklenmez; kaydedilmemişse "Kaydet, sonra değiştir"). Kilitli satır varsa
+   kaydetme sorusu + mevcut kilit penceresi. Başlangıç oto-yüklemesi sormaz.
+5. **Yedek kopyalar** (`autosave.py`): 10 dk'da bir yalnız kaydedilmemişken, aynı
+   hâl iki kez yazılmaz, model yüklenirken yazılmaz; model değişiminden hemen önce
+   `model_…`; her türden en yeni 10; `.ssp` + `backup_of`. Kendi .ssp'ye DOKUNMAZ.
+6. **Çökme kurtarma:** program klasöründe `session_running.json` (yedek klasörünü de
+   taşır), normal kapanış siler; varsa o oturumun en yeni kopyası teklif edilir,
+   programın KENDİ adıyla açılır, "*" kalır.
+7. **Ayarlar menüsü** (Görünüm ile Yardım arası, `ui/dialogs/app_settings_dialog.py`):
+   Dil (eski Dil menüsü KALKTI), yedek aç/kapa/klasör/dakika/adet, başlangıç
+   klasörleri (10 dosya penceresi), gizlenen uyarıları geri getir + Yenilikler,
+   log klasörü. `pref_*` anahtarları: .ssp'ye YAZILMAZ, .ssp'den ALINMAZ.
+8. "Dosya" menüsü → **"Proje"**.
+
+**Geri alma:** makineye giden çıktı (.nc / reçete / SCL) DEĞİŞMEDİ — motor
+dokunulmadı. Sorun olursa `autosave/` klasörü ve `session_running.json` silinebilir.
+Testler: `_test_unsaved_changes.py`, `_test_autosave.py`, `_test_app_settings.py`.
+
+---
+
 ## 2026-10-24 — v1.041: model değişimi güvenliği + blank yarıçapı + blank takip görünürlüğü
 
 **Saha raporu:** iş arkadaşı 18 → 20/22/24/30 konik kap yüklediğinde "paslar
