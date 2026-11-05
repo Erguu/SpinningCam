@@ -18,13 +18,17 @@ NOT offered, on purpose:
                   to one pass of one row, not to a row
     anything not in the row type's field list (OP_PARAM_UNIVERSE) — a row only
     receives a field it actually has, the same rule the editor follows
+    plunge_ref /  switching to or from Machine zero changes what the SAME
+    machine_zero  numbers mean (hundreds of mm on a real machine). The editor
+    (point_mode)  converts the numbers when you switch; a batch write would
+                  not, so every selected row would jump. Editor only.
 
 A locked row (pass_lock.py) is never written.
 """
 
 NUMBER, BOOL, CHOICE = "number", "bool", "choice"
 
-EXCLUDED = {"name"}
+EXCLUDED = {"name", "plunge_ref"}
 
 # On/off fields and the value a row has when the key is missing (what the
 # editor shows). single_pass_sync and the conformal flag resolve through their

@@ -17,6 +17,23 @@ characters (▸ ▦ ☑ are fine) — Tk 8.6 mishandles emoji such as 📍.
 """
 
 CHANGELOG = {
+    "1.043": [
+        ("Cut, Bend and Point can use the numbers the HMI shows",
+         "Choose \"Machine zero (HMI)\" in \"Measured from\". Jog to the spot, read "
+         "the HMI, type the same X and Z. They go to the machine unchanged.",
+         "Program ▸ select a Cut, Bend or Point ▸ Measured from"),
+        ("Switching \"Measured from\" keeps the same spot",
+         "The numbers are converted for you. A grey line under the fields always "
+         "shows the same spot in the other system.",),
+        ("A Machine-zero position is fixed to the machine",
+         "If you change the mandrel, the passes follow the new part but this "
+         "operation stays where it is. Check it after a mandrel change.",),
+        ("New: Spline Bow for spline passes",
+         "Bends the P2→P3 part of a spline without moving P1, P2 or P3. "
+         "Empty or 0 = the pass is unchanged. Bias sets where the fullest part is.",
+         "Program ▸ select a spline pass ▸ Spline Bow (mm)"),
+        ("New program icon",),
+    ],
     "1.042": [
         ("A \"*\" in the title bar shows unsaved changes",
          "The title shows the program's name. A \"*\" after it means something "

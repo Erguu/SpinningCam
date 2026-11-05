@@ -88,6 +88,7 @@ BASE_ROUGH = {
     "pass_shape": "linear_approach", "p2_radius": 3.0,
     "exit_arc_angle": 20.0, "exit_bow": 5.0, "exit_bow_bias": 0.5,
     "exit_bow_trim": True,
+    "spline_bow": 5.0, "spline_bow_bias": 0.5,
     "exit_mid_t": 0.5, "exit_mid_radius": -60.0, "exit_mid_radius_end": -80.0,
     "exit_mid_trim": True,
     "conformal_clearance_operation_specific": True,
@@ -166,6 +167,10 @@ CONDITIONS = {
     # A trim flag needs something to trim: a bow big enough to break the floor.
     "exit_bow_trim":      {"op": {"pass_shape": "linear_full", "exit_mid_radius": "",
                                   "exit_bow": 40.0}},
+    # The spline bow has its own keys (old spline ops carry a dead exit_bow),
+    # so it is probed on a spline; the baseline's 5 mm bow lets the bias bite.
+    "spline_bow":         {"op": {"pass_shape": "spline"}},
+    "spline_bow_bias":    {"op": {"pass_shape": "spline"}},
     # PLC point caps are applied during recipe decimation only; the .nc is
     # always full resolution.
     "p2_radius_max_points": {"op": {"p2_radius": 12.0}, "recipe": True},
@@ -431,6 +436,25 @@ for mode, key in (("surface", "point_standoff"),
                   ("home", "point_dx"), ("home", "point_dz")):
     check(_point_mode_moves(mode, key, False),
           "point mode %-8s: %s is live on its own" % (mode, key))
+
+for key in ("point_x", "point_z"):
+    check(_point_mode_moves("machine_zero", key, False),
+          "point mode machine_zero: %s is live on its own" % key)
+
+# Machine zero (2026-11-05): the reference itself must move the G-code once the
+# machine origin is not at the CAM origin (it is the identity otherwise), and
+# every move field must stay live under it.
+_MZ_PARAMS = {"origin_use_home": True, "home_x": 380.0, "home_z": -60.0}
+check(_gen([BASE_CUT], _MZ_PARAMS)
+      != _gen([dict(BASE_CUT, plunge_ref="machine_zero")], _MZ_PARAMS),
+      "cutting: plunge_ref reaches the G-code")
+_mz_dead = []
+for key in ("plunge_start_x", "plunge_start_z", "plunge_end_x", "plunge_end_z"):
+    _a = dict(BASE_CUT, plunge_ref="machine_zero")
+    _b = dict(_a, **{key: _probe_value(key, _a[key])})
+    if _gen([_a], _MZ_PARAMS) == _gen([_b], _MZ_PARAMS):
+        _mz_dead.append(key)
+check(not _mz_dead, "cutting machine_zero: every move field is live (%s)" % _mz_dead)
 
 for key in ("point_dx", "point_dz"):
     check(_point_mode_moves("relative", key, True),

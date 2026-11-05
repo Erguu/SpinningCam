@@ -652,6 +652,35 @@ Retract X / Retract Z behave exactly like they do on a roughing
 pass: they pull the tool away AFTER the move and have no effect on
 how far it travels.
 
+MACHINE ZERO — type the numbers the HMI shows (2026-11-05)
+════════════════════════════════════════════════════════════════
+The HMI measures the axes from MACHINE ZERO. The CAM measures from
+the mandrel centre. So a spot you jog to and read on the HMI used
+to need a small calculation before you could type it here.
+
+Cutting, Bending and Point now have "Measured from":
+
+  Mandrel center (CAM)   the old way (default).
+  Machine zero (HMI)     type X and Z exactly as the HMI shows
+                         them. Jog there, read, copy. The same
+                         numbers go to the machine unchanged.
+
+The conversion uses the Machine tab settings (origin, axis
+direction, offset). Calibration does not change the numbers sent
+to the machine. It only decides where the 3D view draws the spot
+next to the mandrel.
+
+A grey line under the fields always shows the same spot in the
+other system. Switching "Measured from" converts the numbers for
+you, so the tool still goes to the same place.
+
+⚠ A machine-zero position is fixed to the MACHINE. If you change
+the mandrel, the passes follow the new part but this operation
+stays where it is. Check it after a mandrel change.
+
+Batch editing cannot switch "Measured from", because the numbers
+would not be converted. Change it in the operation editor.
+
 RETRACT ORDER  (which axis moves first)
 ════════════════════════════════════════════════════════════════
 The retract runs AFTER a pass, from the point where the pass ended.
@@ -862,6 +891,31 @@ Follow-blank or the Progressive-Angle fan:
       where it meets/leaves the contour).
     • OFF — CLAMP: the bow amplitude is shrunk until it just fits —
       a smaller but perfectly smooth bow (no kink).
+
+
+SPLINE BOW — the same bow for spline passes (2026-11-02)
+════════════════════════════════════════════════════════════════
+A spline pass has no exit-shape knobs of its own: its curve is
+decided only by where P1, P2 and P3 are, so the only way to make it
+rounder used to be changing Pass Angle or Reach.
+
+  • Spline Bow (mm) — bends the P2→P3 part of the spline. P1, P2
+    and P3 do NOT move, so Pass Angle and Reach mean exactly what
+    they did. The curve still leaves P2 and arrives at P3 in the
+    same direction — no new corner at the contact point. Same sign
+    as Exit Bow: + toward the mandrel top (+Z), − toward the base.
+    0/empty = off (the spline is unchanged). Typical 3–15 mm.
+  • Spline Bow Bias (0–1) — where the fullest part sits: lower =
+    toward P2, higher = toward P3. Height is unchanged.
+
+Clearance works like Exit Bow's TRIM: the part that would come too
+close rides the operation's clearance surface. The bow never brings
+the path closer to the part than the spline already was.
+
+Why a separate field and not Exit Bow? Many saved spline operations
+still carry an old Exit Bow value from when they were linear. The
+spline has always ignored it; reusing it would have silently bent
+all of them.
 
 
 EXIT CURL — straight first, curve only near the edge (#92)
@@ -1875,6 +1929,34 @@ Geri Çekilme X / Z artık roughing ile birebir aynı davranır:
 hareket BİTTİKTEN sonra takımı uzaklaştırır, hareketin uzunluğunu
 ETKİLEMEZ.
 
+MAKİNE SIFIRI — HMI'daki sayıları yazın (2026-11-05)
+════════════════════════════════════════════════════════════════
+HMI eksenleri MAKİNE SIFIRINDAN ölçer. CAM mandrel merkezinden
+ölçer. Bu yüzden jog yapıp HMI'da okuduğunuz bir noktayı buraya
+yazmadan önce küçük bir hesap gerekiyordu.
+
+Kesme, Kıvırma ve Nokta'da artık "Neye göre" var:
+
+  Mandrel merkezi (CAM)  eski yol (varsayılan).
+  Makine sıfırı (HMI)    X ve Z'yi HMI'da gördüğünüz gibi yazın.
+                         Jog yapın, okuyun, kopyalayın. Aynı
+                         sayılar makineye aynen gider.
+
+Çeviri Makine sekmesindeki ayarları kullanır (orijin, eksen yönü,
+ofset). Kalibrasyon makineye giden sayıları DEĞİŞTİRMEZ; sadece
+3B görünümde noktanın mandrele göre nerede çizileceğini belirler.
+
+Alanların altındaki gri satır aynı noktayı diğer sistemde gösterir.
+"Neye göre"yi değiştirmek sayıları sizin için çevirir; takım yine
+aynı yere gider.
+
+⚠ Makine sıfırı konumu MAKİNEYE sabittir. Mandreli değiştirirseniz
+paslar yeni parçayı takip eder ama bu operasyon yerinde kalır.
+Mandrel değişiminden sonra kontrol edin.
+
+Toplu düzenleme "Neye göre"yi değiştiremez, çünkü sayılar
+çevrilmezdi. Operasyon düzenleyicide değiştirin.
+
 ÇEKİLME SIRASI  (hangi eksen önce hareket eder)
 ════════════════════════════════════════════════════════════════
 Geri çekilme pastan SONRA, pasın bittiği noktadan başlar. Geri
@@ -2016,6 +2098,31 @@ noktasını clearance'tan bağımsız kılar (aynı reach + farklı
 clearance = aynı mutlak bitiş konumu). Pass Diagram penceresi
 (formül paneli) bu zinciri seçili operasyonun canlı değerleriyle
 gösterir.
+
+
+SPLINE KAVİSİ — spline paslar için aynı kavis (2026-11-02)
+════════════════════════════════════════════════════════════════
+Spline pasın kendi çıkış şekli ayarı yoktu: eğrisi sadece P1, P2
+ve P3'ün yerine bağlı, bu yüzden daha yuvarlak yapmanın tek yolu
+Pas Açısı'nı veya Reach'i değiştirmekti.
+
+  • Spline Kavisi (mm) — spline'ın P2→P3 kısmını büker. P1, P2 ve
+    P3 YERİNDE KALIR, yani Pas Açısı ve Reach aynı anlamı taşır.
+    Eğri P2'den ve P3'e aynı yönde girip çıkar — temas noktasında
+    yeni köşe olmaz. İşaret Çıkış Kavisi ile aynı: + mandrel
+    tepesine (+Z), − tabana. 0/boş = kapalı (spline değişmez).
+    Tipik 3–15 mm.
+  • Spline Kavis Konumu (0–1) — en dolgun nokta nerede: küçük =
+    P2'ye yakın, büyük = P3'e yakın. Yükseklik değişmez.
+
+Clearance, Çıkış Kavisi'nin KIRP modu gibi: parçaya fazla yaklaşan
+kısım op'un clearance yüzeyinde gider. Kavis yolu parçaya hiçbir
+zaman spline'ın eskiden olduğundan daha yakın getirmez.
+
+Neden Çıkış Kavisi değil de ayrı alan? Kayıtlı birçok spline
+operasyonunda, lineerken kalmış eski bir Çıkış Kavisi değeri var.
+Spline bunu hep yok saydı; aynı alanı kullansaydık hepsi sessizce
+bükülürdü.
 
 
 ÇIKIŞ KIVRIMI — önce düz, kavis sadece kenara yakın (#92)

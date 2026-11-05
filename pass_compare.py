@@ -87,7 +87,8 @@ _ENUMS = {
     "tilt_mode":        ["normal", "interp"],
     "tool_change_mode": ["global", "absolute", "relative"],
     "point_motion":     ["synchronized", "x_first", "z_first"],
-    "point_mode":       ["absolute", "surface", "relative", "home"],
+    "point_mode":       ["absolute", "surface", "relative", "home", "machine_zero"],
+    "plunge_ref":       ["mandrel", "machine_zero"],
     "retract_motion":   ["synchronized", "x_first", "z_first"],
 }
 
@@ -121,6 +122,7 @@ _IMPLIED_DEFAULTS = {
     "exit_mid_trim":    True,
     "point_motion":     "synchronized",
     "point_mode":       "absolute",
+    "plunge_ref":       "mandrel",
     "retract_motion":   "synchronized",
     # A Point op defaults to a RAPID — the third True here, and for the same
     # reason as the trims: reading it as False would report a difference between

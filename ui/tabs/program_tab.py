@@ -13,7 +13,10 @@ from path_generator import (NO_PASS_OP_TYPES, op_builds_back_pass,
                             conformal_is_inherited, resolve_conformal,
                             resolve_point_mode, resolve_point_motion,
                             resolve_retract_motion, retract_motion_is_risky,
-                            resolve_speed_mode, speed_mode_choices)
+                            resolve_speed_mode, speed_mode_choices,
+                            MACHINE_ZERO, PLUNGE_REF_KEY, resolve_plunge_ref,
+                            bend_x_to_real, machine_zero_to_real,
+                            real_to_machine_zero)
 import pass_colors
 import pass_lock
 import batch_fields
@@ -47,6 +50,7 @@ OP_PARAM_DEFAULTS = {
     "exit_max_points": "off",       # empty = no cap on the exit leg's PLC point count (#101)
     "stop_short_mm": "off",         # empty = the inward stroke runs to its normal end
     "exit_bow_bias": 0.5,
+    "spline_bow_bias": 0.5,
     "exit_mid_t": 0.5,
     "exit_mid_rotation": 0,
     "exit_mid_radius": "off",       # empty = exit curl disabled (#92)
@@ -108,7 +112,9 @@ _TOOL_CHANGE_KEYS = ["tool_change_mode", "tool_change_x", "tool_change_z",
 # Cutting / bending geometry: an explicit start and end for the feed line. These
 # replaced the old z_pos + plunge_x pair, where the start was hidden and derived
 # from the retract offset (see config_schema.migrate_bend_points).
-_CUT_BEND_POINTS = ["plunge_start_x", "plunge_start_z", "plunge_end_x", "plunge_end_z"]
+# plunge_ref (2026-11-05): "mandrel" (default) or "machine_zero" = the four
+# numbers are typed as the HMI shows them (path_generator.resolve_bend_points).
+_CUT_BEND_POINTS = ["plunge_ref", "plunge_start_x", "plunge_start_z", "plunge_end_x", "plunge_end_z"]
 
 # Point op (2026-09-03): one setpoint plus how the axes get there.
 # Deliberately NO retract keys — a retract runs after the move and would undo
@@ -117,6 +123,7 @@ _CUT_BEND_POINTS = ["plunge_start_x", "plunge_start_z", "plunge_end_x", "plunge_
 # point_mode decides which of the position fields are live (2026-09-03b):
 #   absolute -> point_x, point_z          surface  -> point_z, point_standoff
 #   relative -> point_dx, point_dz        home     -> point_dx, point_dz
+#   machine_zero -> point_x, point_z (typed as the HMI shows them)
 # All of them stay in the universe so they remain columnable and batch-editable
 # whatever mode an op is in; the editor shows only the live ones.
 _POINT_KEYS = ["point_mode", "point_x", "point_z", "point_standoff",
@@ -148,6 +155,7 @@ OP_PARAM_UNIVERSE = {
         "no_retract_mandrel_end", "mandrel_link_max_mm",
         "pass_shape", "p2_radius", "p2_radius_max_points", "exit_max_points",
         "exit_arc_angle", "exit_bow", "exit_bow_bias",
+        "spline_bow", "spline_bow_bias",
         # exit_mid_rotation is deliberately absent (#102): it is no longer an
         # editable op field, so listing it here would offer a column and a batch
         # target for something the panel cannot show. The engine still READS it
@@ -203,6 +211,7 @@ OP_PARAM_LABELS = {
     "retract_motion": "lbl_retract_motion",
     "no_retract_mandrel_end": "lbl_no_retract_mandrel_end",
     "mandrel_link_max_mm": "lbl_mandrel_link_max",
+    "plunge_ref": "lbl_plunge_ref",
     "plunge_start_x": "lbl_bend_start_x", "plunge_start_z": "lbl_bend_start_z",
     "plunge_end_x": "lbl_bend_end_x",     "plunge_end_z": "lbl_bend_end_z",
     "point_mode": "lbl_point_mode",
@@ -217,6 +226,7 @@ OP_PARAM_LABELS = {
     "exit_arc_angle": "lbl_exit_arc",
     "exit_bow": "lbl_exit_bow", "exit_bow_bias": "lbl_exit_bow_bias",
     "exit_bow_trim": "lbl_exit_bow_trim",
+    "spline_bow": "lbl_spline_bow", "spline_bow_bias": "lbl_spline_bow_bias",
     "exit_mid_t": "lbl_exit_mid_t",
     "exit_mid_radius": "lbl_exit_mid_radius", "exit_mid_trim": "lbl_exit_mid_trim",
     "exit_mid_radius_end": "lbl_exit_mid_radius_end",
@@ -262,6 +272,7 @@ SECTION_KEYS = {
                    "exit_max_points",
                    "exit_arc_angle", "exit_bow",
                    "exit_bow_bias", "exit_bow_trim", "exit_mid_t",
+                   "spline_bow", "spline_bow_bias",
                    "exit_mid_radius", "exit_mid_radius_end", "exit_mid_trim",
                    "conformal_clearance_operation_specific",
                    "approach_follow_surface", "p1_x", "p1_z", "p3_x", "p3_z", "reach",
@@ -285,9 +296,9 @@ _DEFAULT_BASIC = {
     "finishing": {"name", "speed_mode", "speed", "feed_mode", "feed", "tool_id", "count",
                   "direction", "start_z", "end_z", "clearance", "pass_shape",
                   "straight_line_mode"},
-    "cutting":   {"name", "speed_mode", "speed", "feed_mode", "feed", "tool_id",
+    "cutting":   {"name", "speed_mode", "speed", "feed_mode", "feed", "tool_id", "plunge_ref",
                   "plunge_start_x", "plunge_start_z", "plunge_end_x", "plunge_end_z"},
-    "bending":   {"name", "speed_mode", "speed", "feed_mode", "feed", "tool_id",
+    "bending":   {"name", "speed_mode", "speed", "feed_mode", "feed", "tool_id", "plunge_ref",
                   "plunge_start_x", "plunge_start_z", "plunge_end_x", "plunge_end_z"},
     # A Point op is meant to be readable at a glance: everything it does is
     # basic. Speed/feed stay out — the move is a rapid unless the operator says
@@ -938,6 +949,76 @@ class ProgramTab:
             return f"{center + side * d:.2f} mm"
         except Exception:
             return "—"
+
+    # ── Machine zero (2026-11-05) ─────────────────────────────────────────
+    # Cut / Bend / Point numbers can be typed as the HMI shows them. Switching
+    # the reference CONVERTS the numbers so the tool goes to the same spot;
+    # a grey line under the fields shows that spot in the other system, live.
+
+    def _mz_convert(self, kind, x, z, to_mz):
+        """Convert one (x, z) between the editor's mandrel numbers and HMI
+        numbers. `kind` "point" (point_x is real-frame) or "bend" (plunge X is
+        canonical — see path_generator.bend_x_to_real). None passes through."""
+        p = self.app.params
+        if to_mz:
+            if x is not None and kind == "bend":
+                x = bend_x_to_real(p, x)
+            mx, mz = real_to_machine_zero(p, x, z)
+        else:
+            mx, mz = machine_zero_to_real(p, x, z)
+            if mx is not None and kind == "bend":
+                mx = bend_x_to_real(p, mx)
+        r = lambda v: None if v is None else round(v, 3)
+        return r(mx), r(mz)
+
+    def _mz_convert_op(self, op, kind, pairs, to_mz):
+        """Rewrite the op's own numbers in place for a reference switch.
+        Only keys that hold a number are touched: an empty field keeps its
+        derived default, which the engine works out in the right frame."""
+        def _num(k):
+            try:
+                v = op.get(k, None)
+                return float(v) if v not in (None, "") else None
+            except (TypeError, ValueError):
+                return None
+        for kx, kz in pairs:
+            nx, nz = self._mz_convert(kind, _num(kx), _num(kz), to_mz)
+            if nx is not None:
+                op[kx] = nx
+            if nz is not None:
+                op[kz] = nz
+
+    def _add_same_spot_hint(self, kind, rows, to_mz):
+        """Grey live line(s): the same spot in the other system.
+        `rows` = [(caption or None, x_var, z_var), ...]."""
+        lab_key = "lbl_same_spot_hmi" if to_mz else "lbl_same_spot_cam"
+        f = ttk.Frame(self.f_prop_editor)
+        f.pack(fill="x", padx=10, pady=(0, 3))
+        out = tk.StringVar()
+        ttk.Label(f, textvariable=out, foreground="#6c7086",
+                  font=("Arial", 8, "italic"), justify="left").pack(side="left")
+
+        def _f(var):
+            try:
+                s = var.get().strip()
+                return float(s) if s else None
+            except (ValueError, tk.TclError):
+                return None
+
+        def _txt(v):
+            return "—" if v is None else f"{v:.2f}"
+
+        def _update(*_a):
+            lines = [t(lab_key)]
+            for cap, vx, vz in rows:
+                ox, oz = self._mz_convert(kind, _f(vx), _f(vz), to_mz)
+                pre = f"{cap}: " if cap else ""
+                lines.append(f"   {pre}X {_txt(ox)}   Z {_txt(oz)}")
+            out.set("\n".join(lines))
+        for _c, vx, vz in rows:
+            vx.trace_add("write", _update)
+            vz.trace_add("write", _update)
+        _update()
 
     def _add_mandrel_link_fields(self, idx, op, op_type):
         """"No retract at mandrel end" + its max length (mandrel_end_link.py).
@@ -3094,7 +3175,8 @@ class ProgramTab:
             _pmd_map = {t("opt_point_absolute"): "absolute",
                         t("opt_point_surface"): "surface",
                         t("opt_point_relative"): "relative",
-                        t("opt_point_home"): "home"}
+                        t("opt_point_home"): "home",
+                        t("opt_point_machine_zero"): MACHINE_ZERO}
             _pmd_rev = {v: k for k, v in _pmd_map.items()}
             _pmd_var = tk.StringVar(
                 value=_pmd_rev.get(resolve_point_mode(op), t("opt_point_absolute")))
@@ -3104,8 +3186,16 @@ class ProgramTab:
             scroll_not_edit(cb_pmd)
 
             def _on_pmd(event=None, _i=idx, _v=_pmd_var, _m=_pmd_map):
-                self.app.params["operations"][_i]["point_mode"] = _m.get(
-                    _v.get(), "absolute")
+                _op = self.app.params["operations"][_i]
+                _old = resolve_point_mode(_op)
+                _new = _m.get(_v.get(), "absolute")
+                # Fixed position <-> Machine zero use the SAME two fields with a
+                # different meaning: convert them so the Point stays put.
+                if {_old, _new} == {"absolute", MACHINE_ZERO}:
+                    self._mz_convert_op(_op, "point", [("point_x", "point_z")],
+                                        to_mz=(_new == MACHINE_ZERO))
+                _op["point_mode"] = _new
+                self.refresh_ops_tree()
                 self._schedule_auto_calc()
                 # Re-render: each mode shows a different set of fields.
                 self.on_op_select(None, _flush=False)
@@ -3118,11 +3208,16 @@ class ProgramTab:
             _p_tip = ("Takım referans X'i (DRO X) — mandrel yüzey yarıçapı "
                       "DEĞİLDİR. Kesme/kıvırma alanlarıyla aynı okuma.")
 
-            if _p_mode == "absolute":
-                self._add_prop_entry(idx, "point_x", t("lbl_point_x"), op, is_float=True,
-                                     tooltip=t("tip_point_x") + " " + _p_tip)
-                self._add_prop_entry(idx, "point_z", t("lbl_point_z"), op, is_float=True,
-                                     tooltip=t("tip_point_z"))
+            if _p_mode in ("absolute", MACHINE_ZERO):
+                _is_mz = _p_mode == MACHINE_ZERO
+                _vx = self._add_prop_entry(
+                    idx, "point_x", t("lbl_point_x"), op, is_float=True,
+                    tooltip=(t("tip_ref_machine_zero") if _is_mz
+                             else t("tip_point_x") + " " + _p_tip))
+                _vz = self._add_prop_entry(
+                    idx, "point_z", t("lbl_point_z"), op, is_float=True,
+                    tooltip=(t("tip_ref_machine_zero") if _is_mz else t("tip_point_z")))
+                self._add_same_spot_hint("point", [(None, _vx, _vz)], to_mz=not _is_mz)
             elif _p_mode == "surface":
                 # Z only — X is derived from the mandrel, exactly as for a pass.
                 self._add_prop_entry(idx, "point_z", t("lbl_point_z"), op, is_float=True,
@@ -3247,18 +3342,57 @@ class ProgramTab:
             _pt_tip = ("Takım referans X'i (DRO X) — temas noktası r_tool kadar içeride "
                        "kalır. Mandrel yüzey yarıçapı DEĞİLDİR.")
             self._add_section_header("cut_bend_move", t("hdr_bend_move"))
-            self._add_prop_entry(idx, "plunge_start_x", t("lbl_bend_start_x"), op, is_float=True,
+
+            # What the four numbers are measured FROM (2026-11-05). Switching
+            # converts them so the move stays where it was.
+            _is_mz = resolve_plunge_ref(op) == MACHINE_ZERO
+            f_pref = ttk.Frame(self.f_prop_editor)
+            f_pref._pkey = PLUNGE_REF_KEY
+            f_pref.pack(fill="x", padx=10, pady=2)
+            ttk.Label(f_pref, text=t("lbl_plunge_ref"), width=15).pack(side="left")
+            _pref_map = {t("opt_ref_mandrel"): "mandrel",
+                         t("opt_ref_machine_zero"): MACHINE_ZERO}
+            _pref_var = tk.StringVar(value=t("opt_ref_machine_zero") if _is_mz
+                                     else t("opt_ref_mandrel"))
+            cb_pref = ttk.Combobox(f_pref, values=list(_pref_map.keys()),
+                                   textvariable=_pref_var, state="readonly", width=18)
+            cb_pref.pack(side="right", fill="x", expand=True)
+            scroll_not_edit(cb_pref)
+
+            def _on_pref(event=None, _i=idx, _v=_pref_var, _m=_pref_map):
+                _op = self.app.params["operations"][_i]
+                _old = resolve_plunge_ref(_op)
+                _new = _m.get(_v.get(), "mandrel")
+                if _new == _old:
+                    return
+                self._mz_convert_op(_op, "bend",
+                                    [("plunge_start_x", "plunge_start_z"),
+                                     ("plunge_end_x", "plunge_end_z")],
+                                    to_mz=(_new == MACHINE_ZERO))
+                _op[PLUNGE_REF_KEY] = _new
+                self.refresh_ops_tree()
+                self._schedule_auto_calc()
+                self.on_op_select(None, _flush=False)
+            cb_pref.bind("<<ComboboxSelected>>", _on_pref)
+            self.helper.bind_tooltip(cb_pref, t("tip_ref_machine_zero"))
+            if _is_mz:
+                _pt_tip = t("tip_ref_machine_zero")
+
+            _bsx = self._add_prop_entry(idx, "plunge_start_x", t("lbl_bend_start_x"), op, is_float=True,
                                  tooltip="Hareketin BAŞLANGIÇ X'i (mm, global koordinat). "
                                          "Takım buraya hızlı (G0) gelir, buradan itibaren "
                                          "besleme hızında ilerler. " + _pt_tip)
-            self._add_prop_entry(idx, "plunge_start_z", t("lbl_bend_start_z"), op, is_float=True,
+            _bsz = self._add_prop_entry(idx, "plunge_start_z", t("lbl_bend_start_z"), op, is_float=True,
                                  tooltip="Hareketin BAŞLANGIÇ Z'si (mm, global koordinat).")
-            self._add_prop_entry(idx, "plunge_end_x", t("lbl_bend_end_x"), op, is_float=True,
+            _bex = self._add_prop_entry(idx, "plunge_end_x", t("lbl_bend_end_x"), op, is_float=True,
                                  tooltip="Hareketin BİTİŞ X'i (mm, global koordinat). "
                                          "Besleme hareketi burada biter. " + _pt_tip)
-            self._add_prop_entry(idx, "plunge_end_z", t("lbl_bend_end_z"), op, is_float=True,
+            _bez = self._add_prop_entry(idx, "plunge_end_z", t("lbl_bend_end_z"), op, is_float=True,
                                  tooltip="Hareketin BİTİŞ Z'si (mm, global koordinat). "
                                          "Başlangıç Z'den farklıysa hareket eğik/eksenel olur.")
+            self._add_same_spot_hint("bend", [(t("lbl_mz_start"), _bsx, _bsz),
+                                              (t("lbl_mz_end"), _bex, _bez)],
+                                     to_mz=not _is_mz)
             # Per-op pass retract (#90): cutting/bending own their retract too. It
             # behaves exactly like a roughing pass retract — it only pulls the tool
             # away AFTER the move; it no longer sets how far the tool travels.
@@ -3789,6 +3923,27 @@ class ProgramTab:
                     "Dik (silindirik) yüzeyde iki mod da aynıdır.")
 
             if not is_linear:
+                # Spline bow (2026-11-02): own key, NOT exit_bow — old spline ops
+                # still carry a leftover exit_bow the spline always ignored.
+                self._add_prop_entry(idx, "spline_bow", t("lbl_spline_bow"), op, is_float=True,
+                                     tooltip="Spline'ın P2→P3 kısmının kavis YÜKSEKLİĞİ (mm). "
+                                             "Pozitif = mandrel tepesine (+Z), negatif = tabana (−Z), "
+                                             "0/boş = kapalı (eski spline birebir).\n"
+                                             "P1, P2 ve P3 YERİNDE KALIR: Pas Açısı ve Reach "
+                                             "aynı anlamı taşır, sadece aradaki eğri bükülür.\n"
+                                             "P2'den çıkış ve P3'e varış yönü değişmez — temas "
+                                             "noktasında yeni köşe oluşmaz.\n"
+                                             "Lineer paslardaki Çıkış Kavisi ile aynı işaret ve "
+                                             "aynı clearance kuralı (KIRP): parçaya fazla yaklaşan "
+                                             "kısım op'un clearance yüzeyinde gider. Kavis yolu "
+                                             "parçaya hiçbir zaman eskisinden daha yakın getirmez.\n"
+                                             "Tipik: 3–15 mm.")
+                self._add_prop_entry(idx, "spline_bow_bias", t("lbl_spline_bow_bias"), op, is_float=True,
+                                     tooltip="Spline kavisinin EN DOLGUN noktasının P2→P3 üzerindeki "
+                                             "konumu (0.05–0.95, varsayılan 0.5 = orta).\n"
+                                             "< 0.5 → tepe P2'ye yakın, > 0.5 → P3'e yakın.\n"
+                                             "Kavis YÜKSEKLİĞİNİ değiştirmez. Sadece Spline Kavisi "
+                                             "doluyken etkilidir.")
                 self._add_prop_entry(idx, "p1_x", t("lbl_p1x"), op, is_float=True,
                                      tooltip="Spline giriş noktasının (P1) temas noktasından X eksenindeki uzaklığı (mm). "
                                              "Büyük değer = rulo daha dışarıdan yanaşır, yumuşak giriş eğrisi. "

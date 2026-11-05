@@ -5,6 +5,32 @@ Sorun çıkarsa buraya bak — hangi satır değişti, neden, ne bekleniyor.
 
 ---
 
+## 2026-11-05 — v1.043: Makine sıfırı referansı (Kesme / Kıvırma / Nokta HMI sayılarıyla) + Spline Kavisi
+
+v1.043 ayrıca 2026-11-02'de yazılan **Spline Kavisi**ni (`spline_bow`, `spline_bow_bias`) ve program
+simgesini (`logo.ico`) içerir. Spline Kavisi doğrulaması: 29 kayıtlı program eski/yeni kod ile birebir aynı.
+
+**İstek (kullanıcı):** HMI eksenleri makine sıfırından gösteriyor, CAM mandrel merkezinden
+ölçüyor; jog yapılan noktayı yazmak için her seferinde küçük hesap gerekiyordu.
+
+- Kesme/kıvırma: yeni op alanı `plunge_ref` ("Neye göre": Mandrel merkezi / Makine sıfırı).
+  Nokta: `point_mode` listesine `machine_zero`.
+- Çeviri emitter'ın post-işlemcisinin TAM TERSİ (`machine_zero_to_real`), yani yazılan
+  sayı .nc'de ve reçetede AYNEN çıkar — kalibrasyon makineye giden sayıyı değiştiremez.
+- Seçimi değiştirmek sayıları ÇEVİRİR (aynı nokta korunur); alanların altında canlı gri
+  "aynı nokta" satırı. Toplu düzenleme bu seçimi değiştiremez (çevirmezdi).
+- Makine sıfırı konumu MAKİNEYE sabittir: mandrel değişince paslar kayar, bu op kaymaz
+  (kullanıcı onayladı).
+- Alan YOKSA davranış birebir eski: anahtar yok → `mandrel`.
+
+**Doğrulama:** `_test_machine_zero.py` (6, 64 makine kombinasyonu × .nc + reçete),
+`_test_machine_zero_gui.py`, `_test_param_wiring.py` yeni problar; tam süit: 127/129,
+kalan 2 değişiklikle İLGİSİZ (`_test_zero_rapids` HEAD'de de aynı düşüyor;
+`_test_break_points_ui` sadece cp1254 konsol kodlaması, UTF-8'de 35/35).
+**Geri alma:** `plunge_ref` / `machine_zero` dallarını sil; anahtarı olmayan op etkilenmez.
+
+---
+
 ## 2026-10-28 — v1.042: kaydedilmemiş değişiklik "*", Ctrl+S, kaydetme soruları, yedek kopyalar, Ayarlar menüsü
 
 **İstek (kullanıcı):** "programlar büyük değişiklikten önce uyarır" (örn. farklı STEP

@@ -163,6 +163,27 @@ tavanı ([[project_scl_loadmem_format]]).
 Ortak söz dağarcığı Nokta ile: `AXIS_MOTION_MODES`, `motion_waypoints`.
 Test: `_test_retract_motion.py` (10), `_test_retract_motion_gui.py` (4).
 
+### 4d2. MAKİNE SIFIRI referansı (Kesme / Kıvırma / Nokta) — 2026-11-05
+
+Değerler HMI'da görüldüğü gibi (makine sıfırından) yazılır, makineye AYNEN gider.
+
+| Ne | Dosya | Fonksiyon/Anahtar |
+|----|-------|-------------------|
+| Çeviri (emitter `_xf_pt`'nin TERSİ) | `path_generator.py` | `real_to_machine_zero()`, `machine_zero_to_real()`, `_mz_frame()` |
+| Kesme/kıvırma X'i kanonik → gerçek | `path_generator.py` | `bend_x_to_real()` (kendi tersidir) |
+| Kesme/kıvırma anahtarı | `path_generator.py` | `PLUNGE_REF_KEY = "plunge_ref"` (`mandrel` / `machine_zero`), `resolve_plunge_ref()`, `resolve_bend_points(..., params=)` |
+| Nokta modu | `path_generator.py` | `point_mode = "machine_zero"` → `resolve_point_target` |
+| UI: seçim + çevirerek geçiş + gri "aynı nokta" satırı | `ui/tabs/program_tab.py` | `_mz_convert()`, `_mz_convert_op()`, `_add_same_spot_hint()` |
+| Toplu düzenleme DIŞI | `batch_fields.py` | `EXCLUDED` (`plunge_ref`), `point_mode` listesinde `machine_zero` YOK |
+
+**⚠ İKİ ÇERÇEVE TUZAĞI:** `point_x` GERÇEK çerçevede, `plunge_*_x` ise KANONİK (sim
+onu sonda aynalar). Negatif taraflı makinede (ID111-1) aynı sayı farklı yere gider.
+Bu yüzden kesme/kıvırma çevirisi `bend_x_to_real`'dan geçer.
+**Emitter dönüşümünü değiştirirsen bu iki fonksiyonu da değiştir** — `_test_machine_zero.py`
+64 makine kombinasyonunda gerçek emitter'dan geri dönüşü ölçüyor.
+ID111-1'de: HMI X = CAM X + 419.9, HMI Z = CAM Z + 175. Testler: `_test_machine_zero.py`,
+`_test_machine_zero_gui.py`.
+
 ### 4e. "Nokta" (Point) operasyonu — 2026-09-03, v1.027
 
 Tek bir X/Z'ye git ve dur. Pas DEĞİL, konumlandırma hareketi.

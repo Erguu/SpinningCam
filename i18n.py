@@ -1319,6 +1319,8 @@ STRINGS = {
     "lbl_exit_arc":         {"EN": "Exit Arc Angle (°)",            "TR": "Çıkış Yay Açısı (°)",       "ES": "Ángulo de Arco de Salida (°)"},
     "lbl_exit_bow":         {"EN": "Exit Bow (mm)",                 "TR": "Çıkış Kavisi (mm)",          "ES": "Curva de Salida (mm)"},
     "lbl_exit_bow_bias":    {"EN": "Bow Bias (0-1)",                "TR": "Kavis Konumu (0-1)",         "ES": "Sesgo Curva (0-1)"},
+    "lbl_spline_bow":       {"EN": "Spline Bow (mm)",               "TR": "Spline Kavisi (mm)",         "ES": "Curva Spline (mm)"},
+    "lbl_spline_bow_bias":  {"EN": "Spline Bow Bias (0-1)",         "TR": "Spline Kavis Konumu (0-1)",  "ES": "Sesgo Curva Spline (0-1)"},
     "lbl_exit_bow_trim":    {"EN": "Bow Trim to Clr",               "TR": "Kavis Kırp (clr)",           "ES": "Recortar Curva (clr)"},
     "lbl_plc_hint":         {"EN": "💡 After path calculation, save G-code → point reduction ratio shown in log.",
                              "TR": "💡 Yol hesaplandıktan sonra G-code kaydet → log'da nokta azaltma oranı görünür.",
@@ -2407,6 +2409,30 @@ STRINGS = {
                                    "mandril\" calcula la X a partir de la pieza, igual que una pasada, "
                                    "así el Punto sigue a la pieza si cambia el mandril o el espesor. "
                                    "Las otras dos son un desplazamiento desde un sitio que puede moverse."},
+    # Machine zero (2026-11-05): numbers as the HMI shows them, from machine zero.
+    "opt_point_machine_zero": {"EN": "Machine zero (HMI)",           "TR": "Makine sıfırı (HMI)",        "ES": "Cero máquina (HMI)"},
+    "lbl_plunge_ref":       {"EN": "Measured from",                 "TR": "Neye göre",                  "ES": "Medido desde"},
+    "opt_ref_mandrel":      {"EN": "Mandrel center (CAM)",          "TR": "Mandrel merkezi (CAM)",      "ES": "Centro del mandril (CAM)"},
+    "opt_ref_machine_zero": {"EN": "Machine zero (HMI)",            "TR": "Makine sıfırı (HMI)",        "ES": "Cero máquina (HMI)"},
+    "tip_ref_machine_zero": {"EN": "\"Machine zero\": type X and Z exactly as the HMI shows them. Jog to the "
+                                   "spot, read the HMI, copy the numbers. They go to the machine unchanged. "
+                                   "The position is fixed to the MACHINE: if you change the mandrel, the "
+                                   "passes follow the new part but this one stays where it is. Switching "
+                                   "keeps the same spot and converts the numbers for you.",
+                             "TR": "\"Makine sıfırı\": X ve Z'yi HMI'da gördüğünüz gibi yazın. Noktaya jog "
+                                   "yapın, HMI'yı okuyun, sayıları kopyalayın. Makineye aynen gider. Konum "
+                                   "MAKİNEYE sabittir: mandreli değiştirirseniz paslar yeni parçayı takip "
+                                   "eder ama bu op yerinde kalır. Seçimi değiştirmek aynı noktayı korur, "
+                                   "sayıları sizin için çevirir.",
+                             "ES": "\"Cero máquina\": escriba X y Z tal como los muestra el HMI. Mueva a la "
+                                   "posición, lea el HMI y copie los números. Llegan a la máquina sin cambios. "
+                                   "La posición queda fija a la MÁQUINA: si cambia el mandril, las pasadas "
+                                   "siguen a la nueva pieza pero esta no se mueve. Al cambiar la opción se "
+                                   "conserva el mismo punto y los números se convierten solos."},
+    "lbl_same_spot_hmi":    {"EN": "Same spot on HMI:",             "TR": "HMI'da aynı nokta:",         "ES": "Mismo punto en HMI:"},
+    "lbl_same_spot_cam":    {"EN": "Same spot in CAM:",             "TR": "CAM'de aynı nokta:",         "ES": "Mismo punto en CAM:"},
+    "lbl_mz_start":         {"EN": "Start",                         "TR": "Başlangıç",                  "ES": "Inicio"},
+    "lbl_mz_end":           {"EN": "End",                           "TR": "Bitiş",                      "ES": "Fin"},
     "lbl_point_standoff":   {"EN": "Standoff",                      "TR": "Boşluk",                     "ES": "Separación"},
     "tip_point_standoff":   {"EN": "How far clear of the sheet surface the roller sits, in mm. 0 puts it "
                                    "touching — the same place a pass with zero clearance would reach. "

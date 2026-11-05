@@ -563,7 +563,80 @@ def resolve_point_motion(op):
 # r_tool + blank + clearance`). A pass therefore follows the part when the
 # mandrel or the sheet thickness changes; an absolute Point does not. "surface"
 # gives a Point the same behaviour.
-POINT_MODES = ("absolute", "surface", "relative", "home")
+POINT_MODES = ("absolute", "surface", "relative", "home", "machine_zero")
+
+
+# ── Machine zero (2026-11-05, user request) ──────────────────────────────
+# The HMI shows axis positions measured from the MACHINE's zero, not from the
+# mandrel centre the CAM works in. An operator who jogs to a spot and reads the
+# HMI had to do the conversion by hand. "Machine zero" lets Cut / Bend / Point
+# take that HMI number directly.
+#
+# The conversion is the EXACT inverse of the emitter's post-processor
+# (`_xf_pt` / `transform_pt` in generate_gcode). So a typed machine-zero value
+# comes out of the emitter as the same number, whatever the origin, axis
+# direction or work offset are. Calibration only decides where the 3D view
+# draws it relative to the mandrel; it can never move the number that reaches
+# the machine. If you change the emitter's transform, change these two with it
+# (_test_machine_zero.py round-trips through the real emitter).
+#
+# Such a value is fixed to the MACHINE. When the mandrel changes, passes follow
+# the new part and a machine-zero op does not. That is what was asked for
+# (user, 2026-11-05).
+MACHINE_ZERO = "machine_zero"
+PLUNGE_REF_KEY = "plunge_ref"          # cutting / bending: "mandrel" | "machine_zero"
+
+
+def _mz_frame(params):
+    """(origin_x, origin_z, dir_x, dir_z, off_x, off_z, dia) — the same numbers
+    generate_gcode reads for its post-processor transform."""
+    p = params or {}
+
+    def _f(k, d=0.0):
+        try:
+            return float(p.get(k, d) or 0.0)
+        except (TypeError, ValueError):
+            return float(d)
+    if p.get("origin_use_home", False):
+        ox, oz = _f("home_x"), _f("home_z")
+    else:
+        ox, oz = _f("machine_origin_x"), _f("machine_origin_z")
+    dx = -1.0 if p.get("machine_invert_x", False) else 1.0
+    dz = -1.0 if p.get("machine_invert_z", False) else 1.0
+    return (ox, oz, dx, dz, _f("machine_gcode_offset_x"), _f("machine_gcode_offset_z"),
+            bool(p.get("machine_output_diameter_mode", False)))
+
+
+def real_to_machine_zero(params, x=None, z=None):
+    """REAL-frame CAM (x, z) -> the numbers the machine/HMI shows. Either may
+    be None (returned as None) so X and Z convert independently."""
+    ox, oz, dx, dz, offx, offz, dia = _mz_frame(params)
+    mx = None if x is None else ((float(x) - ox) * dx + offx) * (2.0 if dia else 1.0)
+    mz = None if z is None else (float(z) - oz) * dz + offz
+    return mx, mz
+
+
+def machine_zero_to_real(params, x=None, z=None):
+    """Inverse of real_to_machine_zero."""
+    ox, oz, dx, dz, offx, offz, dia = _mz_frame(params)
+    rx = None if x is None else (float(x) / (2.0 if dia else 1.0) - offx) / dx + ox
+    rz = None if z is None else (float(z) - offz) / dz + oz
+    return rx, rz
+
+
+def resolve_plunge_ref(op):
+    """Cutting/bending reference, normalised. Absent/unknown -> "mandrel"."""
+    v = str((op or {}).get(PLUNGE_REF_KEY, "mandrel") or "mandrel").lower()
+    return MACHINE_ZERO if v == MACHINE_ZERO else "mandrel"
+
+
+def bend_x_to_real(params, x):
+    """Cut/bend X as typed (mandrel mode) -> REAL frame. The sim uses plunge X
+    in the CANONICAL frame and mirrors it at the end on a negative-side
+    machine, so the real X is the mirror of what was typed. Self-inverse."""
+    c = float((params or {}).get("mandrel_pos_x_offset", 0.0) or 0.0)
+    side = 1.0 if (params or {}).get("roller_positive_x_side", True) else -1.0
+    return c + side * (float(x) - c)
 
 
 def resolve_point_mode(op):
@@ -614,7 +687,7 @@ def resolve_point_target(op, center_x=None, side=1.0, params=None,
                          mandrel_mgr=None, prev_end=None, home_pt=None):
     """Return the Point op's target ``[x, y, z]`` in the CALLER's frame.
 
-    Four modes (``point_mode``):
+    Five modes (``point_mode``):
 
     absolute  ``point_x`` / ``point_z`` verbatim. ``point_x`` is the REAL
               machine X the operator reads off the DRO — the same convention as
@@ -625,6 +698,8 @@ def resolve_point_target(op, center_x=None, side=1.0, params=None,
               the way a pass does. See ``point_surface_x``.
     relative  ``point_dx`` / ``point_dz`` from ``prev_end``.
     home      ``point_dx`` / ``point_dz`` from ``home_pt``.
+    machine_zero  ``point_x`` / ``point_z`` as the HMI shows them (see
+              ``machine_zero_to_real``).
 
     FRAMES — the part that is silent when wrong:
 
@@ -690,6 +765,12 @@ def resolve_point_target(op, center_x=None, side=1.0, params=None,
         anchor = np.asarray(anchor, dtype=float)
         return np.array([anchor[0] + frame_flip * _num("point_dx", 0.0), 0.0,
                          anchor[2] + _num("point_dz", 0.0)])
+
+    if mode == MACHINE_ZERO:
+        # The typed numbers are HMI numbers: undo the post-processor to get the
+        # real-frame position, then treat it exactly like "absolute".
+        rx, rz = machine_zero_to_real(params, _num("point_x", 0.0), _num("point_z", 0.0))
+        return np.array([to_frame_x(rx), 0.0, rz])
 
     # absolute (default)
     return np.array([to_frame_x(_num("point_x", 0.0)), 0.0, _num("point_z", 0.0)])
@@ -826,7 +907,7 @@ def resolve_point_feed(op, params):
     return is_rapid, feed
 
 
-def resolve_bend_points(op, retract_x_abs=50.0, default_end_x=50.0):
+def resolve_bend_points(op, retract_x_abs=50.0, default_end_x=50.0, params=None):
     """Start and end point of a cutting / bending move: ``((sx, sz), (ex, ez))``.
 
     The op is an ordinary two-point feed line — rapid to START, G1 to END at the
@@ -838,12 +919,24 @@ def resolve_bend_points(op, retract_x_abs=50.0, default_end_x=50.0):
     ``plunge_x + abs(retract_x)``. That is reproduced exactly here, so an
     un-migrated op still runs bit-identical — which matters for op presets and
     ops_library entries, since those stores never pass through migration.
+
+    MACHINE ZERO (``plunge_ref``): the four typed values are HMI numbers. Each
+    is converted to the canonical frame this function returns in (needs
+    ``params``); the fallbacks above then work in that frame as usual. The
+    legacy ``plunge_x`` / ``z_pos`` keys are never machine-zero.
     """
+    _mz = params is not None and resolve_plunge_ref(op) == MACHINE_ZERO
+
     def _num(key):
         v = op.get(key, None)
         try:
             if v not in (None, ""):
-                return float(v)
+                v = float(v)
+                if _mz and key in ("plunge_start_x", "plunge_end_x"):
+                    v = bend_x_to_real(params, machine_zero_to_real(params, x=v)[0])
+                elif _mz and key in ("plunge_start_z", "plunge_end_z"):
+                    v = machine_zero_to_real(params, z=v)[1]
+                return v
         except (TypeError, ValueError):
             pass
         return None
@@ -1343,7 +1436,7 @@ class PathGenerator:
             # below is the plain per-op retract, same as any roughing pass.
             if op_type_str in ("cutting", "bending"):
                 (start_x, start_z), (end_x, end_z) = resolve_bend_points(
-                    op, op_retract_x_can, center_x + 50.0)
+                    op, op_retract_x_can, center_x + 50.0, params=params)
 
                 prev_paths_len = len(toolpaths)
                 path = np.array([[start_x, 0.0, start_z],
@@ -2959,40 +3052,102 @@ class PathGenerator:
         Either way the leg never comes closer to the part than `clearance`, so
         the shared uniform-shift correction downstream never fires for the bow
         and P3 / the approach arm are left exactly where reach & angle put them."""
+        return self._fit_bow(
+            lambda amp: self._bezier_bow(A, B, amp, check_res, bias=bias),
+            bow_mm, mandrel_mgr, center_x, r_tool, blank_thick, shell_offset,
+            clearance, do_trim, pass_name, tag="exit_bow")
+
+    def _fit_bow(self, build, bow_mm, mandrel_mgr, center_x, r_tool,
+                 blank_thick, shell_offset, clearance, do_trim, pass_name="",
+                 baseline=None, tag="exit_bow"):
+        """Clearance fitting shared by every bow (see _make_bow_leg for the
+        TRIM / CLAMP meaning). `build(amp)` returns the bowed point run for a
+        bow of `amp` mm; its end points are pinned and never touched.
+
+        `baseline` (spline bow): the same run with NO bow. A point is then only
+        held to min(clearance surface, where the un-bowed curve already was) —
+        the bow may never bring the path closer to the part, but it also never
+        "repairs" a stretch of the existing spline that already sits inside the
+        op clearance (that would change the pass where the bow is zero).
+        None = the plain clearance surface (linear legs, unchanged)."""
         m_min_z = mandrel_mgr.props.get("min_z", float('-inf'))
         m_top_z = mandrel_mgr.props.get("top_z", float('inf'))
+
+        def _required(curve, i):
+            zc = min(max(curve[i, 2], m_min_z), m_top_z)
+            m_rad = max(0.0, mandrel_mgr.get_radius_fast(zc))
+            req = m_rad + blank_thick + shell_offset + r_tool + clearance
+            if baseline is not None:
+                req = min(req, abs(baseline[i, 0] - center_x))
+            return req
+
         if do_trim:
-            curve = self._bezier_bow(A, B, bow_mm, check_res, bias=bias)
+            curve = build(bow_mm)
             side = 1.0 if (float(np.mean(curve[:, 0])) - center_x) >= 0 else -1.0
             moved = 0
             for i in range(1, len(curve) - 1):     # keep endpoints pinned
-                sx, sz = curve[i, 0], curve[i, 2]
-                zc = min(max(sz, m_min_z), m_top_z)
-                m_rad = max(0.0, mandrel_mgr.get_radius_fast(zc))
-                required = m_rad + blank_thick + shell_offset + r_tool + clearance
-                if abs(sx - center_x) < required - 1e-6:
+                required = _required(curve, i)
+                if abs(curve[i, 0] - center_x) < required - 1e-6:
                     curve[i, 0] = center_x + side * required   # ride the contour
                     moved += 1
             if moved:
                 logger.info(
-                    f"[PARAM_DEBUG] '{pass_name}' exit_bow TRIMMED: {moved} pt(s) "
+                    f"[PARAM_DEBUG] '{pass_name}' {tag} TRIMMED: {moved} pt(s) "
                     f"rode the clearance contour ({clearance:.2f}mm)")
             return curve
+
+        def _pen(curve):
+            if baseline is None:
+                return self._bow_penetration(curve, mandrel_mgr, center_x, r_tool,
+                                             blank_thick, shell_offset, clearance)
+            return max([0.0] + [_required(curve, i) - abs(curve[i, 0] - center_x)
+                                for i in range(1, len(curve) - 1)])
+
         # CLAMP: geometric shrink of the amplitude until it fits.
         amp = float(bow_mm)
-        curve = self._bezier_bow(A, B, amp, check_res, bias=bias)
+        curve = build(amp)
         for _ in range(14):
-            pen = self._bow_penetration(curve, mandrel_mgr, center_x, r_tool,
-                                        blank_thick, shell_offset, clearance)
+            pen = _pen(curve)
             if pen <= 0.05 or abs(amp) < 0.05:
                 break
             amp *= 0.85
-            curve = self._bezier_bow(A, B, amp, check_res, bias=bias)
+            curve = build(amp)
         if abs(amp - float(bow_mm)) > 0.05:
             logger.info(
-                f"[PARAM_DEBUG] '{pass_name}' exit_bow CLAMPED "
+                f"[PARAM_DEBUG] '{pass_name}' {tag} CLAMPED "
                 f"{float(bow_mm):+.1f} → {amp:+.1f}mm (clearance {clearance:.2f}mm)")
         return curve
+
+    def _bump_bow(self, seg, bow_mm, bias=0.5):
+        """Spline bow: push the dense run `seg` (P2→P3 part of a spline)
+        sideways by a smooth hump of height `bow_mm`. Same side rule as
+        _bezier_bow (fixed +90° handedness off the seg[0]→seg[-1] chord, + leans
+        toward the mandrel top), same `bias` meaning (where the peak sits).
+
+        The hump is two smoothsteps (3x²−2x³) meeting at the peak, laid along
+        the run's own ARC LENGTH. Value AND slope are zero at both ends, so P2
+        and P3 stay put and the curve leaves P2 / arrives at P3 in exactly the
+        direction it did before — no new corner at the contact point, pass
+        angle and reach untouched."""
+        seg = np.asarray(seg, dtype=float)
+        if len(seg) < 3 or abs(bow_mm) < 1e-4:
+            return seg.copy()
+        try:
+            b = min(max(float(bias), 0.05), 0.95)
+        except (TypeError, ValueError):
+            b = 0.5
+        chord = seg[-1] - seg[0]
+        cl = np.linalg.norm(chord)
+        if cl < 1e-6:
+            return seg.copy()
+        cd = chord / cl
+        perp = np.array([-cd[2], 0.0, cd[0]])
+        d = np.linalg.norm(np.diff(seg, axis=0), axis=1)
+        s = np.concatenate([[0.0], np.cumsum(d)])
+        s = s / s[-1] if s[-1] > 1e-9 else np.linspace(0.0, 1.0, len(seg))
+        x = np.where(s <= b, s / b, (1.0 - s) / (1.0 - b))
+        h = x * x * (3.0 - 2.0 * x)
+        return seg + (float(bow_mm) * h).reshape(-1, 1) * perp
 
     # Fold guard for the exit curl: the tangent arc may never sweep past this.
     # Same failure mode exit_arc_angle has above ~90° (it folds back on itself);
@@ -3635,7 +3790,37 @@ class PathGenerator:
                 check_pts = pts_raw
                 if abs(final_rot) > 0.01:
                     check_pts = self._apply_rotation(pts_raw, final_rot, p2)
-                
+
+                # SPLINE BOW (2026-11-02): bends the P2→P3 part without moving
+                # P1/P2/P3, so pass angle and reach mean exactly what they did.
+                # Its OWN key, not exit_bow: 352 spline ops in the shop's saved
+                # programs still carry a leftover exit_bow from when they were
+                # linear, which the spline has always ignored — reusing that key
+                # would silently bend all of them. Applied AFTER rotation so the
+                # clearance fit sees the final position. Empty/0 → untouched.
+                if pass_shape not in ("linear_approach", "linear_full"):
+                    try:
+                        _sbow = float((op or {}).get("spline_bow", 0.0) or 0.0)
+                    except (TypeError, ValueError):
+                        _sbow = 0.0
+                    if abs(_sbow) > 1e-4 and len(check_pts) >= 3:
+                        try:
+                            _sbias = float((op or {}).get("spline_bow_bias", 0.5) or 0.5)
+                        except (TypeError, ValueError):
+                            _sbias = 0.5
+                        _cp = np.asarray(check_pts, dtype=float)
+                        _k = int(np.argmin((_cp[:, 0] - p2.X()) ** 2 + (_cp[:, 2] - p2.Z()) ** 2))
+                        if _k < len(_cp) - 2:
+                            _seg = _cp[_k:].copy()
+                            _floor = float(params.get("min_safety_gap",
+                                                      params.get("target_clearance", 0.0)))
+                            _bent = self._fit_bow(
+                                lambda amp: self._bump_bow(_seg, amp, _sbias),
+                                _sbow, mandrel_mgr, center_x, r_tool, blank_thick,
+                                shell_offset, max(float(op_clearance), _floor),
+                                True, pass_name, baseline=_seg, tag="spline_bow")
+                            check_pts = np.vstack([_cp[:_k], _bent])
+
                 # 4. Clearance check & correction
                 # Safety FLOOR (renamed from the old two-way `target_clearance` setter):
                 # the minimum allowed roller-to-blank gap. Applied ONE-WAY below — it can
