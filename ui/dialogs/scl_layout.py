@@ -40,9 +40,13 @@ from i18n import t
 from recipe_to_scl import DEFAULT_CHUNK_SIZE, chunk_geometry
 
 
-# The layout the PLC's chunked loader was generated for (letter, 2026-08-14).
-# Anything else needs the PLC side regenerated to match, so it is flagged.
-PLC_REFERENCE_GEOMETRY = (10, DEFAULT_CHUNK_SIZE)   # arrays x lines
+# The layout the PLC's chunked loader was generated for. Anything else needs the
+# PLC side regenerated to match, so it is flagged. It only drives that WARNING —
+# the layout used is the one the user stored (user decision 2026-12-10).
+# 10 x 100 from the chunked-recipes letter (2026-08-14); 8 x 100 since work
+# memory reached ~97 % (letter_spinningcam_recipe_chain_2.md, 2026-12-10:
+# "All 10 slots are 8 x 100").
+PLC_REFERENCE_GEOMETRY = (8, DEFAULT_CHUNK_SIZE)   # arrays x lines
 
 
 class SclLayoutDialog(tk.Toplevel):

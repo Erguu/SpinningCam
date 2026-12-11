@@ -237,7 +237,40 @@ Each line is exactly 12 bytes:
 | 40  | CYLINDER_GOTO | No | No | Param = the P value as written in the custom command (0–255); the PLC defines what it means | M40 P |
 | 50  | OP_MARKER | No (0.0) | Yes — total operations | Operation number, 1-based (0–255) | *(none — recipe only)* |
 | 51  | PASS_MARKER | No (0.0) | Yes — passes in this operation | Pass number within the operation, 1-based (0–255) | *(none — recipe only)* |
+| 96  | CHAIN_ENTRY | No (0.0) | Yes — chain id | 0 | *(none — recipe chain only)* |
+| 97  | CHAIN_STAGE | No (0.0) | Yes — chain id | Stage number, 2.. | *(none — recipe chain only)* |
+| 98  | CHAIN_LINK | No (0.0) | Yes — chain id | Slot number of the next stage, 1..10 | *(none — recipe chain only)* |
 | 99  | PROGRAM_END | No | No | 0 | M30 |
+
+### RECIPE CHAIN (CMD=96, 97, 98)
+
+One program written as several consecutive slots, run back to back on the same
+blank. Spec: `letter_spinningcam_recipe_chain.md` + `_2.md` (PLC team,
+2026-12-10), answer `reply_spinningcam_recipe_chain.md`. Code: `recipe_chain.py`.
+Emitted only when Machine ▸ PLC ▸ "Split long programs over several recipe
+slots" is on; off = no 96/97/98 anywhere. A custom command M96/M97/M98 is
+refused at export (the PLC calls one outside these positions a format error).
+
+| Stage | Line 0 | lines 1..k | ≤ line 15 | … | `LineCount-2` | `LineCount-1` |
+|-------|--------|-----------|-----------|---|---------------|---------------|
+| first | program | | | … | `98` LINK | `99` END |
+| middle | `97` STAGE n | entry block | `96` ENTRY | `[50]` program … split retract | `98` LINK | `99` END |
+| last | `97` STAGE n | entry block | `96` ENTRY | `[50]` program … | program | `99` END |
+
+- Split only where an operation or a forward pass begins.
+- Entry block (run only when a stage is started on its own): `CMD=10` tool,
+  then `CMD=20` spindle, then BackSupport: extended → `40` (same Param);
+  slack → `40`, `41 P1`; never/released/retracting → nothing.
+- Split retract: `CMD=0` (G0, F = 0: exact stop at the machine's rapid speed,
+  never over the PLC's 2400 mm/min), the last motion line before LINK; X away
+  from the part (`roller_positive_x_side`), Z in the sign of the machine's
+  `retract_z`. Added only when the tool is still at the end of a pass (last
+  motion `CMD=1/2`); NOT added after a `CMD=0` (already away) or when a tool
+  change follows the last motion (tool at the tool change point). Clamped so
+  no coordinate goes below 0 (PLC letter 3, 2026-12-11).
+- Chain id: random 1..32767, new on every export, same on every 96/97/98.
+- Every stage carries the same tool table, its own LineCount and checksum,
+  `sName` like `'ProductA 2/3'`, and the slot layout of the Recipe DB layout.
 
 ### OP_MARKER / PASS_MARKER (CMD=50, CMD=51)
 

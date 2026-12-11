@@ -59,6 +59,13 @@ CMD_CYLINDER_GOTO = 40  # M40 Pnnn - Cylinder GOTO; Param = P exactly as typed,
                         # scaling/units are the PLC's business (2026-08-07)
 CMD_OP_MARKER = 50      # Operation start; Param = op no, F = total ops  (opt-in)
 CMD_PASS_MARKER = 51    # Pass start;      Param = pass no, F = passes in op (opt-in)
+# Recipe chain (letter_spinningcam_recipe_chain.md + _2.md, PLC team 2026-12-10).
+# One program split over consecutive slots. Zero-motion lines, X = Z = 0.0,
+# F = the chain id. Written ONLY by recipe_chain.build_chain — never by
+# parse_gcode — so a recipe exported without the chain option has none of them.
+CMD_CHAIN_ENTRY = 96    # end of a later stage's entry block; Param = 0
+CMD_CHAIN_STAGE = 97    # line 0 of every stage after the first; Param = stage no (2..)
+CMD_CHAIN_LINK = 98     # line LineCount-2 of every stage but the last; Param = next slot
 CMD_PROGRAM_END = 99    # M30 - Program end
 
 # Pass markers (letter_spinningcam_pass_markers.md, PLC team 2026-09-06).
@@ -696,6 +703,9 @@ class RecipeLineData:
             CMD_CYLINDER_GOTO: f"Cylinder GOTO P{self.param}",
             CMD_OP_MARKER: f"OPERATION {self.param} of {self.f}",
             CMD_PASS_MARKER: f"PASS {self.param} of {self.f}",
+            CMD_CHAIN_ENTRY: f"ENTRY (chain {self.f})",
+            CMD_CHAIN_STAGE: f"STAGE {self.param} (chain {self.f})",
+            CMD_CHAIN_LINK: f"LINK -> slot {self.param} (chain {self.f})",
             CMD_PROGRAM_END: "Program END"
         }
         if self.cmd in cmd_names:
@@ -738,6 +748,7 @@ class GCodeToSCLConverter:
         self.continuous_motion = continuous_motion or None
         self.continuous_stats = None
         self.lines: List[RecipeLineData] = []
+        self.boundaries = []   # filled by parse_gcode; see there
         
         # Bounding box tracking
         self.min_x = float('inf')
@@ -790,6 +801,13 @@ class GCodeToSCLConverter:
         spindle_started = False
         current_pass_label = ""
         _pass_header_re = re.compile(r'\(--- OP (\d+): \w+ - PASO (\d+) ---\)')
+        # Where an operation or a forward pass begins, as (line index, kind, op,
+        # pass) — the only places a recipe chain may be split (user decision
+        # 2026-12-10: between passes or operations, never inside one). Recorded
+        # always; nothing is emitted from it, so the recipe is unchanged. A back
+        # pass has its own header but is NOT a boundary: it belongs to its
+        # forward pass and the two stay in one stage.
+        self.boundaries = []
 
         # Pass markers: totals come from one pre-scan of the same comments the
         # per-line labels come from, so screen and file cannot drift apart.
@@ -819,6 +837,8 @@ class GCodeToSCLConverter:
             if line.startswith('(--- OP '):
                 m = _pass_header_re.match(line)
                 if m:
+                    self.boundaries.append(
+                        (len(self.lines), "pass", int(m.group(1)), int(m.group(2))))
                     current_pass_label = f"Op{m.group(1)} P{m.group(2)}"
                     if self.emit_pass_markers:
                         # AFTER the setup lines (cylinder / tool change / spindle),
@@ -831,9 +851,12 @@ class GCodeToSCLConverter:
                             cmd=CMD_PASS_MARKER, param=int(m.group(2)),
                             pass_label=current_pass_label
                         ))
-                elif self.emit_pass_markers:
+                else:
                     m = _OP_START_RE.match(line)
                     if m:
+                        self.boundaries.append(
+                            (len(self.lines), "op", int(m.group(1)), 0))
+                    if m and self.emit_pass_markers:
                         # BEFORE the setup lines, so nothing on the HMI is blank
                         # while the turret is indexing and the spindle spins up.
                         self.lines.append(RecipeLineData(
@@ -896,6 +919,11 @@ class GCodeToSCLConverter:
                 # be able to honour is one outside 0..255 — refuse it loudly
                 # rather than shipping a silently different number.
                 else:
+                    if m_code in (CMD_CHAIN_ENTRY, CMD_CHAIN_STAGE, CMD_CHAIN_LINK):
+                        # The PLC reads 96/97/98 as recipe-chain markers at fixed
+                        # positions and calls one anywhere else a format error.
+                        # A custom command with that number cannot be sent.
+                        raise ValueError(f"RESERVED_CMD:M{m_code}")
                     p_match = p_pattern.search(line)
                     if p_match:
                         p_raw = float(p_match.group(1))
@@ -993,6 +1021,7 @@ class GCodeToSCLConverter:
                 x=0.0, z=0.0, f=0,
                 cmd=CMD_SPINDLE_ON, param=param
             ))
+            self.boundaries = [(i + 1, k, o, p) for (i, k, o, p) in self.boundaries]
         
         # Add spindle OFF before program end
         if len(self.lines) > 0:
@@ -1079,7 +1108,8 @@ class GCodeToSCLConverter:
                      params: dict = None,
                      custom_array_size: int = None,
                      chunk_size: int = None,
-                     emit_checksum: bool = True) -> str:
+                     emit_checksum: bool = True,
+                     chain_header: Optional[List[str]] = None) -> str:
         """
         Generate SCL Data Block code matching PLC spec.
 
@@ -1097,6 +1127,9 @@ class GCodeToSCLConverter:
                 line g at ``Lines[(g // chunk_size) + 1][g % chunk_size]``. The
                 PLC's chunked loader must use the SAME size — see the
                 ``// CHUNKS: n x m`` header line this emits.
+            chain_header: Comment lines (without ``//``) naming this file's place
+                in a recipe chain. For people only; the PLC reads nothing from
+                comments. None (default) = not a chain stage, header unchanged.
             emit_checksum: Write ``Header.ProvidesChecksum`` + ``Header.Checksum``
                 (letter_spinningcam_recipe_checksum.md). Escape hatch only: the
                 fields must exist in the PLC's ``RecipeHeader`` UDT before such a
@@ -1142,6 +1175,8 @@ class GCodeToSCLConverter:
             # this line, so keep the exact "// CHUNKS: n x m" spelling.
             scl_lines.append(f"// CHUNKS: {geo['chunk_count']} x {geo['chunk_size']}")
         scl_lines.append(f"// Generated by SpinningCam  [{gen_time}]")
+        for _ch in (chain_header or []):
+            scl_lines.append(f"// {_ch}")
         if self.continuous_motion:
             # The letter asks for a visible note: a production PLC skips CMD=2.
             cm = self.continuous_motion
@@ -1157,7 +1192,8 @@ class GCodeToSCLConverter:
                 f"// CMD=2 lines: {st.get('continuous', 0)}, exact corners: "
                 f"{st.get('exact_corners', 0)}, slowed corners: {st.get('slowed_corners', 0)} "
                 f"(+{st.get('slowed_exits', 0)} leaving), "
-                f"slowed stops: {st.get('slowed_stops', 0)}")
+                f"slowed stops: {st.get('slowed_stops', 0)}"
+                + (" (whole program, all stages)" if chain_header else ""))
         scl_lines.append("// ============================================")
         if params:
             scl_lines.append("//")

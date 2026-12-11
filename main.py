@@ -172,6 +172,11 @@ class SpinningApp:
             "plc_auto_tune": False,     # auto-fit tolerance to a PLC line budget
             "plc_target_lines": 1000,   # target max recipe lines when auto_tune is on
             "plc_pass_markers": False,  # emit CMD=50/51 op+pass markers for the HMI
+            # Recipe chain (CMD=96/97/98, letter_spinningcam_recipe_chain.md):
+            # one program over several slots. Off = SCL export as before.
+            "plc_chain": False,
+            "plc_chain_retract_x": 10.0,  # extra retract before every hand-over,
+            "plc_chain_retract_z": 10.0,  # mm; direction comes from the machine
             # Continuous motion (CMD=2, letter_spinningcam_velocity_path.md).
             # EXPERIMENTAL PLC ONLY — a production PLC skips CMD=2. Defaults
             # mirror recipe_to_scl.CONTINUOUS_DEFAULTS.

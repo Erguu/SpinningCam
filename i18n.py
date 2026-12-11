@@ -1228,6 +1228,105 @@ STRINGS = {
     "cb_plc_pass_markers":  {"EN": "Emit pass markers (show op/pass on the HMI)",
                              "TR": "Paso işaretleri ekle (operatör ekranında op/paso göster)",
                              "ES": "Emitir marcadores de pasada (mostrar op/pasada en el HMI)"},
+    # ── Recipe chain (CMD=96/97/98, letter_spinningcam_recipe_chain.md) ──
+    "cb_plc_chain":         {"EN": "Split long programs over several recipe slots (CMD=97/98)",
+                             "TR": "Uzun programı birden çok reçete slotuna böl (CMD=97/98)",
+                             "ES": "Dividir programas largos en varias ranuras de receta (CMD=97/98)"},
+    "tip_plc_chain":        {"EN": "When a program does not fit one slot, the SCL export writes it as\n"
+                                   "several slots (e.g. 6, 7, 8) that the PLC runs back to back on the\n"
+                                   "same part, spindle turning. Split only between passes or operations.\n"
+                                   "You choose the first slot and how many; the point reduction follows.\n"
+                                   "Needs the PLC build with recipe chaining. Off = export as before.",
+                             "TR": "Program bir slota sığmadığında SCL aktarımı onu birden çok slota\n"
+                                   "(örn. 6, 7, 8) yazar; PLC bunları aynı parçada, mil dönerken arka\n"
+                                   "arkaya çalıştırır. Sadece pas ya da operasyon arasından bölünür.\n"
+                                   "İlk slotu ve kaç slot olacağını siz seçersiniz; nokta azaltma buna uyar.\n"
+                                   "Reçete zinciri bilen PLC sürümü gerekir. Kapalı = eskisi gibi.",
+                             "ES": "Si un programa no cabe en una ranura, la exportación SCL lo escribe en\n"
+                                   "varias ranuras (p. ej. 6, 7, 8) que el PLC ejecuta seguidas en la misma\n"
+                                   "pieza, con el husillo girando. Solo se divide entre pasadas u operaciones.\n"
+                                   "Usted elige la primera ranura y cuántas; la reducción de puntos se adapta.\n"
+                                   "Requiere el PLC con encadenado de recetas. Apagado = como antes."},
+    "lbl_plc_chain_rx":     {"EN": "Retract at split X (mm)", "TR": "Bölmede geri çekilme X (mm)",
+                             "ES": "Retracción en la división X (mm)"},
+    "lbl_plc_chain_rz":     {"EN": "Retract at split Z (mm)", "TR": "Bölmede geri çekilme Z (mm)",
+                             "ES": "Retracción en la división Z (mm)"},
+    "tip_plc_chain_retract": {"EN": "Extra rapid move away from the part at the end of every slot but the last,\n"
+                                    "only when the roller is still at the end of a pass (a pass may have no retract).\n"
+                                    "Not added after a rapid retract or at the tool change point. Never below 0.\n"
+                                    "The roller waits there while the PLC loads the next slot.\n"
+                                    "Distance only: the direction is the machine's, like the pass retract.",
+                              "TR": "Son slot hariç her slotun sonunda parçadan uzaklaşma hareketi.\n"
+                                    "Sadece merdane hâlâ pasın ucundaysa eklenir (pasın geri çekilmesi olmayabilir).\n"
+                                    "Hızlı geri çekilmeden sonra ya da takım değişim noktasında eklenmez. 0'ın altına inmez.\n"
+                                    "PLC sıradaki slotu yüklerken merdane orada bekler.\n"
+                                    "Sadece mesafe: yönü, pas geri çekilmesi gibi makineden gelir.",
+                              "ES": "Movimiento de alejamiento al final de cada ranura salvo la última,\n"
+                                    "SIEMPRE añadido tras la retracción propia de la pasada (puede no tenerla).\n"
+                                    "El rodillo espera allí mientras el PLC carga la siguiente ranura.\n"
+                                    "Solo distancia: la dirección es la de la máquina, como la retracción."},
+    "dlg_chain_title":      {"EN": "SCL export - recipe chain", "TR": "SCL aktarımı - reçete zinciri",
+                             "ES": "Exportación SCL - cadena de recetas"},
+    "dlg_chain_ok":         {"EN": "Export...", "TR": "Dışa aktar...", "ES": "Exportar..."},
+    "dlg_chain_info":       {"EN": "The program is written to consecutive slots. Each split is between two passes "
+                                   "or operations; you can move it with the list next to it.",
+                             "TR": "Program art arda slotlara yazılır. Her bölme iki pas ya da iki operasyon "
+                                   "arasındadır; yanındaki listeden değiştirebilirsiniz.",
+                             "ES": "El programa se escribe en ranuras consecutivas. Cada división está entre dos "
+                                   "pasadas u operaciones; puede moverla con la lista de al lado."},
+    "dlg_chain_name":       {"EN": "Product name", "TR": "Ürün adı", "ES": "Nombre del producto"},
+    "dlg_chain_first":      {"EN": "First slot", "TR": "İlk slot", "ES": "Primera ranura"},
+    "dlg_chain_count":      {"EN": "Slots", "TR": "Slot sayısı", "ES": "Ranuras"},
+    "dlg_chain_working":    {"EN": "Calculating...", "TR": "Hesaplanıyor...", "ES": "Calculando..."},
+    "dlg_chain_bad":        {"EN": "Slot numbers must be 1-10.", "TR": "Slot numaraları 1-10 olmalı.",
+                             "ES": "Los números de ranura deben ser 1-10."},
+    "dlg_chain_budget":     {"EN": "Budget {slots} x {cap} lines. Program: {lines} lines.",
+                             "TR": "Bütçe {slots} x {cap} satır. Program: {lines} satır.",
+                             "ES": "Presupuesto {slots} x {cap} líneas. Programa: {lines} líneas."},
+    "dlg_chain_manual_tol": {"EN": "Point reduction: tolerance {tol} mm (auto-tune is off).",
+                             "TR": "Nokta azaltma: tolerans {tol} mm (otomatik ayar kapalı).",
+                             "ES": "Reducción de puntos: tolerancia {tol} mm (autoajuste apagado)."},
+    "dlg_chain_auto_tol":   {"EN": "Point reduction: tolerance {tol} mm, min clearance {cl} mm (full resolution: {floor} mm).",
+                             "TR": "Nokta azaltma: tolerans {tol} mm, min clearance {cl} mm (tam çözünürlük: {floor} mm).",
+                             "ES": "Reducción de puntos: tolerancia {tol} mm, holgura mín. {cl} mm (resolución completa: {floor} mm)."},
+    "dlg_chain_clearance":  {"EN": "Warning: the simplified path comes closer to the mandrel ({cl} mm < {floor} mm). Add a slot to avoid it.",
+                             "TR": "Uyarı: sadeleşen yol mandrele daha çok yaklaşıyor ({cl} mm < {floor} mm). Bir slot eklemek bunu önler.",
+                             "ES": "Aviso: la trayectoria simplificada se acerca más al mandril ({cl} mm < {floor} mm). Añada una ranura para evitarlo."},
+    "dlg_chain_nofit":      {"EN": "Does not fit {slots} slot(s) (needs {need}). Add slots, or turn on auto-tune.",
+                             "TR": "{slots} slota sığmıyor ({need} gerekiyor). Slot ekleyin ya da otomatik ayarı açın.",
+                             "ES": "No cabe en {slots} ranura(s) (necesita {need}). Añada ranuras o active el autoajuste."},
+    "dlg_chain_fewer":      {"EN": "The program fits {n} slot(s): {n} file(s) will be written, not {slots}.",
+                             "TR": "Program {n} slota sığıyor: {slots} değil {n} dosya yazılacak.",
+                             "ES": "El programa cabe en {n} ranura(s): se escribirán {n} archivo(s), no {slots}."},
+    "dlg_chain_past_end":   {"EN": "The last stage would be slot {last}; the PLC has {max}. Choose an earlier first slot.",
+                             "TR": "Son parça {last}. slota düşüyor; PLC'de {max} slot var. Daha küçük bir ilk slot seçin.",
+                             "ES": "La última etapa sería la ranura {last}; el PLC tiene {max}. Elija una primera ranura anterior."},
+    "dlg_chain_start":      {"EN": "start", "TR": "başlangıç", "ES": "inicio"},
+    "dlg_chain_end":        {"EN": "end", "TR": "son", "ES": "fin"},
+    "dlg_chain_before":     {"EN": "before {w}", "TR": "{w} öncesi", "ES": "antes de {w}"},
+    "dlg_chain_opt":        {"EN": "split before {w} ({n} lines){auto}", "TR": "{w} öncesi böl ({n} satır){auto}",
+                             "ES": "dividir antes de {w} ({n} líneas){auto}"},
+    "dlg_chain_auto":       {"EN": "<- auto", "TR": "<- oto", "ES": "<- auto"},
+    "dlg_chain_folder":     {"EN": "Folder for the recipe files", "TR": "Reçete dosyaları için klasör",
+                             "ES": "Carpeta para los archivos de receta"},
+    "dlg_chain_lines_word": {"EN": "lines", "TR": "satır", "ES": "líneas"},
+    "msg_chain_changed":    {"EN": "The program changed while the window was open. Export again.",
+                             "TR": "Pencere açıkken program değişti. Aktarımı yeniden başlatın.",
+                             "ES": "El programa cambió con la ventana abierta. Exporte de nuevo."},
+    "msg_chain_overwrite_title": {"EN": "Replace files?", "TR": "Dosyalar değiştirilsin mi?",
+                                  "ES": "¿Reemplazar archivos?"},
+    "msg_chain_overwrite":  {"EN": "These files already exist and will be replaced:\n\n{files}",
+                             "TR": "Bu dosyalar zaten var ve değiştirilecek:\n\n{files}",
+                             "ES": "Estos archivos ya existen y se reemplazarán:\n\n{files}"},
+    "msg_chain_done":       {"EN": "{n} recipe file(s) written to\n{folder}\n\n{rows}\n\nImport ALL of them into TIA together.",
+                             "TR": "{n} reçete dosyası yazıldı:\n{folder}\n\n{rows}\n\nHEPSİNİ birlikte TIA'ya aktarın.",
+                             "ES": "{n} archivo(s) de receta escritos en\n{folder}\n\n{rows}\n\nImporte TODOS juntos en TIA."},
+    "msg_chain_id":         {"EN": "Chain id {id} (new on every export: an old slot cannot join this part).",
+                             "TR": "Zincir kimliği {id} (her aktarımda yeni: eski bir slot bu parçaya katılamaz).",
+                             "ES": "Id de cadena {id} (nuevo en cada exportación: una ranura antigua no puede unirse)."},
+    "msg_reserved_cmd":     {"EN": "{m}: the PLC reserves 96, 97 and 98 for recipe chaining, so this custom command cannot be sent. Change it in the Machine tab.",
+                             "TR": "{m}: PLC 96, 97 ve 98'i reçete zinciri için ayırıyor; bu özel komut gönderilemez. Makine sekmesinden değiştirin.",
+                             "ES": "{m}: el PLC reserva 96, 97 y 98 para el encadenado de recetas; este comando no puede enviarse. Cámbielo en la pestaña Máquina."},
     "cb_plc_continuous":    {"EN": "Continuous-motion export (CMD=2) - EXPERIMENTAL PLC ONLY",
                              "TR": "Sürekli hareket dışa aktarımı (CMD=2) - YALNIZCA DENEYSEL PLC",
                              "ES": "Exportación de movimiento continuo (CMD=2) - SOLO PLC EXPERIMENTAL"},

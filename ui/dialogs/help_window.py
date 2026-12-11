@@ -3558,6 +3558,50 @@ SCL (.scl)       Siemens TIA Portal format. Use when the machine
                  carries the same number as the pass it returns
                  from.
 
+                 RECIPE CHAIN (Machine tab, PLC section): one PLC
+                 slot holds only a limited number of lines (the
+                 "Recipe DB layout", 8 x 100 = 800 on the machine
+                 today). Tick "Split long programs over several
+                 recipe slots" and a program that needs more is
+                 written as several slots - e.g. 6, 7 and 8 - which
+                 the PLC runs one after the other on the same part,
+                 with the spindle turning and no operator action.
+                 Needs the PLC build that knows recipe chaining.
+
+                 On export a window asks for the product name, the
+                 FIRST slot and HOW MANY slots. The point reduction
+                 follows that number: with auto-tune on, the finest
+                 tolerance that still fits those slots is used, so
+                 giving more slots keeps more detail. A program that
+                 fits fewer slots is written to fewer files, and one
+                 that fits one slot is an ordinary recipe.
+
+                 The window lists each slot with its line count. A
+                 split is always between two passes or two
+                 operations - never inside a pass - and a return
+                 pass stays with its pass. Each split has a list
+                 next to it to move it; the slots after it are then
+                 re-planned. Your choices are saved with the program.
+
+                 At a split where the roller is still at the end of
+                 a pass, it first makes an EXTRA rapid move away from
+                 the part ("Retract at split X / Z", 10 mm by
+                 default), because a pass may have no retract of its
+                 own. If the roller already moved away with a rapid,
+                 or sits at the tool change point, no extra move is
+                 added. The move never goes below 0. The roller
+                 waits there while the PLC loads the next slot.
+
+                 Choose a folder: one file per slot is written
+                 (DB_RecipeProgram6.scl, 7, 8 ...), named "Product
+                 2/3" on the operator's screen. Import ALL of them
+                 into TIA together: every export gets a new chain
+                 number, and the PLC refuses a slot from an older
+                 export. A later slot can also be started on its own
+                 for testing - its first lines set the tool, the
+                 spindle and the back support as the slot before
+                 left them; inside the chain the PLC skips them.
+
                  CONTINUOUS MOTION (Machine tab, PLC section) -
                  EXPERIMENTAL PLC ONLY: normally the machine stops
                  at every point of a pass. With "Continuous-motion
@@ -4215,6 +4259,46 @@ SCL (.scl)        Siemens TIA Portal formatı. Makine bir Siemens S7
                   satır kapatılsa bile operasyon, operasyon
                   listesindeki sıra numarasını korur; geri pas ise
                   döndüğü pasın numarasını taşır.
+
+                  REÇETE ZİNCİRİ (Makine sekmesi, PLC bölümü): bir
+                  PLC slotu sınırlı sayıda satır alır ("Reçete DB
+                  düzeni"; makinede bugün 8 x 100 = 800). "Uzun
+                  programı birden çok reçete slotuna böl" kutusunu
+                  işaretleyin; daha uzun bir program birden çok slota
+                  (örn. 6, 7 ve 8) yazılır. PLC bunları aynı parçada,
+                  mil dönerken, operatör bir şey yapmadan arka
+                  arkaya çalıştırır. Reçete zinciri bilen PLC sürümü
+                  gerekir.
+
+                  Dışa aktarımda bir pencere ürün adını, İLK slotu ve
+                  KAÇ slot kullanılacağını sorar. Nokta azaltma bu
+                  sayıya uyar: otomatik ayar açıksa o slotlara sığan
+                  en ince tolerans seçilir; daha çok slot = daha çok
+                  detay. Daha az slota sığan program daha az dosyaya,
+                  tek slota sığan program normal bir reçeteye yazılır.
+
+                  Pencere her slotu satır sayısıyla listeler. Bölme
+                  her zaman iki pas ya da iki operasyon arasındadır,
+                  asla pasın ortasında değil; geri pas kendi pasıyla
+                  kalır. Her bölmenin yanındaki listeden yerini
+                  değiştirebilirsiniz; sonraki slotlar yeniden
+                  planlanır. Seçimleriniz programla birlikte saklanır.
+
+                  Her bölmede merdane önce parçadan EK olarak
+                  uzaklaşır ("Bölmede geri çekilme X / Z", varsayılan
+                  10 mm). Bu, pasın kendi geri çekilmesine HER ZAMAN
+                  eklenir, çünkü pasın hiç olmayabilir. PLC sıradaki
+                  slotu yüklerken merdane orada bekler.
+
+                  Bir klasör seçin: her slot için bir dosya yazılır
+                  (DB_RecipeProgram6.scl, 7, 8 ...); operatör
+                  ekranında "Ürün 2/3" diye görünür. HEPSİNİ birlikte
+                  TIA'ya aktarın: her aktarım yeni bir zincir numarası
+                  alır ve PLC eski bir aktarımdan kalan slotu reddeder.
+                  Sonraki bir slot test için tek başına da
+                  başlatılabilir: ilk satırları takımı, mili ve karşı
+                  desteği önceki slotun bıraktığı gibi kurar; zincir
+                  içinde PLC bu satırları atlar.
 
                   SÜREKLİ HAREKET (Makine sekmesi, PLC bölümü) -
                   YALNIZCA DENEYSEL PLC: normalde makine bir pasın

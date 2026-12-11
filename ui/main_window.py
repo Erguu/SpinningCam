@@ -2363,6 +2363,11 @@ class SpinningCamWindow(tk.Tk):
                                      t("msg_continuous_zero_feed").format(
                                          line=_pe_msg.split(":", 1)[1]))
                 return
+            if _pe_msg.startswith("RESERVED_CMD:"):
+                messagebox.showerror(t("msg_export_error_title"),
+                                     t("msg_reserved_cmd").format(
+                                         m=_pe_msg.split(":", 1)[1]))
+                return
             _parsed_line_count = None
         except Exception:
             _parsed_line_count = None
@@ -2386,6 +2391,15 @@ class SpinningCamWindow(tk.Tk):
         # other checks above, so a "no" costs the operator nothing.
         if not self._confirm_stale_locks(_xp):
             return
+
+        # Recipe chain (letter_spinningcam_recipe_chain.md): one program over
+        # several slots. Its own window replaces the name / auto-tune / layout
+        # questions below; with the option off this branch never runs and the
+        # export is the one it always was.
+        from recipe_chain import chain_settings
+        _chain = chain_settings(_xp)
+        if _chain is not None:
+            return self._export_scl_chain(_xp, gcode_str, _markers, _cont, _chain)
 
         db_name = simpledialog.askstring(
             t("dlg_db_name_title"),
@@ -2675,3 +2689,183 @@ class SpinningCamWindow(tk.Tk):
                 except: pass
         else:
             messagebox.showerror(t("msg_export_error_title"), t("msg_scl_error"))
+
+    def _export_scl_chain(self, _xp, gcode_str, markers, cont, chain):
+        """SCL export as a recipe chain — several DB_RecipeProgramN files.
+
+        recipe_chain.py holds the rules; this is the export flow around them:
+        layout, the chain window (slots, splits, point reduction), the same
+        pre-write warnings as a single-slot export, then one file per stage.
+        """
+        from export_manager import ExportManager
+        from recipe_to_scl import (GCodeToSCLConverter, DEFAULT_CHUNK_SIZE,
+                                   chunk_geometry)
+        import recipe_chain as rc
+        from ui.dialogs.recipe_chain_dialog import RecipeChainDialog
+
+        # -- slot size: the Recipe DB layout, never a number of our own --------
+        chunk_size = int(_xp.get("scl_chunk_size", DEFAULT_CHUNK_SIZE) or 0)
+        capacity = int(_xp.get("scl_capacity", 0) or 0)
+        if not capacity:
+            from ui.dialogs.scl_layout import SclLayoutDialog
+            _dlg = SclLayoutDialog(self, line_count=None, capacity=800,
+                                   chunk_size=chunk_size or DEFAULT_CHUNK_SIZE,
+                                   reason=t("dlg_layout_why_unset"))
+            if _dlg.result is None:
+                return
+            chunk_size, capacity = _dlg.result["chunk_size"], _dlg.result["capacity"]
+            self._remember_scl_layout(chunk_size, capacity)
+        capacity = chunk_geometry(0, capacity, chunk_size)["capacity"]
+        auto = bool(_xp.get("plc_auto_tune", False))
+        cap = capacity
+        if auto:
+            cap = min(cap, int(_xp.get("plc_target_lines", capacity) or capacity))
+
+        pg = self.app.path_gen
+        floor = {}
+
+        def _fmt(v):
+            if v is None or v in (float('inf'), float('-inf')):
+                return "—"
+            return f"{v:.2f}"
+
+        def _parse(gcode):
+            conv = GCodeToSCLConverter(emit_pass_markers=markers, continuous_motion=cont)
+            conv.parse_gcode(gcode)
+            return conv
+
+        fixed = {}
+
+        def compute(slots):
+            if not auto:
+                # Point reduction off: the program as it is, whatever the slots.
+                if "r" not in fixed:
+                    conv = _parse(gcode_str)
+                    fixed["r"] = {
+                        "program": rc.ChainProgram(conv.lines, conv.boundaries, markers),
+                        "lines": len(conv.lines), "status": "manual",
+                        "tolerance": float(_xp.get("plc_tolerance", 0.5)),
+                        "message": t("dlg_chain_manual_tol").format(
+                            tol=_fmt(float(_xp.get("plc_tolerance", 0.5)))),
+                        "warning": ""}
+                return fixed["r"]
+            if "cl" not in floor:
+                floor["cl"] = pg.measure_min_clearance(pg.last_calculated_paths, _xp)
+            res = ExportManager.auto_fit_chain_tolerance(
+                pg, _xp, slots, cap, floor["cl"], emit_pass_markers=markers)
+            conv = _parse(res["gcode"])
+            warn = ""
+            if res["status"] == "clearance_limited":
+                warn = t("dlg_chain_clearance").format(
+                    cl=_fmt(res["min_clearance"]), floor=_fmt(floor["cl"]))
+            return {"program": rc.ChainProgram(conv.lines, conv.boundaries, markers),
+                    "lines": len(conv.lines), "status": res["status"],
+                    "tolerance": res["tolerance"],
+                    "message": t("dlg_chain_auto_tol").format(
+                        tol=_fmt(res["tolerance"]), cl=_fmt(res["min_clearance"]),
+                        floor=_fmt(floor["cl"])),
+                    "warning": warn}
+
+        saved = _xp.get("plc_chain_export") or {}
+        if not isinstance(saved, dict):
+            saved = {}
+        first0 = int(saved.get("first_slot", 1) or 1)
+        try:
+            dlg = RecipeChainDialog(
+                self, compute, cap,
+                title=saved.get("title") or f"Program {first0}",
+                first_slot=first0, slots=int(saved.get("slots", 2) or 2),
+                saved_splits=saved.get("splits") or [])
+        except ValueError as e:
+            messagebox.showerror(t("msg_export_error_title"), str(e))
+            return
+        res = dlg.result
+        if res is None:
+            return
+        first, splits, title = res["first_slot"], res["splits"], res["title"]
+        computed = res["computed"]
+        # Remembered with the PROGRAM (not the machine): the next export of this
+        # product opens on the same slots and the same split points.
+        self.app.on_param_change("plc_chain_export", {
+            "title": title, "first_slot": first, "slots": res["slots"],
+            "splits": [s.key for s in splits]}, "none")
+
+        # Regenerate at the chosen tolerance, so the warnings below read the
+        # program that is actually written (the window may have probed others).
+        if auto:
+            p = dict(_xp)
+            p["plc_mode"] = True
+            p["plc_tolerance"] = computed["tolerance"]
+            p["plc_exit_tolerance"] = computed["tolerance"]
+            gcode_str = pg.generate_gcode(params=p, for_recipe=True)
+        conv = _parse(gcode_str)
+        prog = rc.ChainProgram(conv.lines, conv.boundaries, markers)
+        splits = [prog.split_by_key(s.key) for s in splits]
+        if any(s is None for s in splits) or any(
+                c > cap for c in prog.stage_costs(splits)):
+            messagebox.showerror(t("msg_export_error_title"), t("msg_chain_changed"))
+            return
+
+        if not self._confirm_point_cap_warnings():
+            return
+        if not self._confirm_break_flatten_warnings():
+            return
+        if not self._confirm_waypoint_warnings():
+            return
+        if not self._confirm_zero_spindle():
+            return
+        if not self._confirm_short_segments(cont, _xp):
+            return
+
+        folder = filedialog.askdirectory(title=t("dlg_chain_folder"),
+                                         initialdir=self._start_dir("export"),
+                                         parent=self)
+        if not folder:
+            return
+        n_stages = len(splits) + 1
+        chain_id = rc.new_chain_id()
+        try:
+            if n_stages == 1:
+                # Fits one slot: an ordinary recipe, no chain lines at all.
+                db = f"DB_RecipeProgram{first}"
+                files = [(db, conv.generate_scl(db, title, params=_xp,
+                                                custom_array_size=capacity,
+                                                chunk_size=chunk_size),
+                          len(conv.lines))]
+            else:
+                stages = prog.build(splits, first, chain_id,
+                                    rc.retract_delta(_xp, chain["retract_x"],
+                                                     chain["retract_z"]))
+                files = rc.write_stages(conv, stages, first_slot=first,
+                                        chain_id=chain_id, title=title, params=_xp,
+                                        custom_array_size=capacity,
+                                        chunk_size=chunk_size)
+        except ValueError as e:
+            msg = str(e)
+            for pre in ("GEOMETRY:", "TOOL_TABLE:", "CHAIN:", "LIMIT_EXCEEDED:"):
+                if msg.startswith(pre):
+                    msg = msg[len(pre):]
+            messagebox.showerror(t("msg_export_error_title"), msg)
+            return
+
+        paths = [os.path.join(folder, db + ".scl") for db, _, _ in files]
+        existing = [os.path.basename(p) for p in paths if os.path.exists(p)]
+        if existing and not messagebox.askyesno(
+                t("msg_chain_overwrite_title"),
+                t("msg_chain_overwrite").format(files="\n".join(existing)),
+                icon="warning"):
+            return
+        try:
+            for path, (_, text, _) in zip(paths, files):
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write(text)
+        except OSError as e:
+            messagebox.showerror(t("msg_export_error_title"), str(e))
+            return
+
+        rows = "\n".join(f"  {os.path.basename(p)}   {n} " + t("dlg_chain_lines_word")
+                         for p, (_, _, n) in zip(paths, files))
+        msg = (t("msg_chain_done").format(n=len(files), folder=folder, rows=rows)
+               + ("\n\n" + t("msg_chain_id").format(id=chain_id) if n_stages > 1 else "")
+               + ("\n" + computed.get("message", "") if computed.get("message") else ""))
+        messagebox.showinfo(t("msg_scl_complete_title"), msg)

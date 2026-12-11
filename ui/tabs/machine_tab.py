@@ -597,6 +597,53 @@ class MachineTab(ScrollableTabBase):
             "sınırına yakın programlarda takım yolu çözünürlüğünden gider.\n"
             "Kapalıyken dosya bu özellik hiç yokmuş gibi üretilir.")
 
+        # Recipe chain (letter_spinningcam_recipe_chain.md): split a program that
+        # does not fit one slot over several. Opt-in; off = export as before.
+        # The slot count and split points are chosen per export, not here.
+        from recipe_chain import DEFAULT_RETRACT_X, DEFAULT_RETRACT_Z
+        f_chain = ttk.Frame(f_plc)
+        f_chain.pack(fill="x", padx=5, pady=2)
+        var_chain = tk.BooleanVar(value=bool(self.app.params.get("plc_chain", False)))
+        def on_chain_toggle():
+            self.app.on_param_change("plc_chain", var_chain.get(), "none")
+            _sync_plc_states()
+        cb_chain = ttk.Checkbutton(f_chain, text=t("cb_plc_chain"), variable=var_chain,
+                                   command=on_chain_toggle)
+        cb_chain.pack(anchor="w")
+        self.helper.bind_tooltip(cb_chain, t("tip_plc_chain"))
+        chain_widgets = []
+
+        def _add_chain_entry(label_key, key, default):
+            fr = ttk.Frame(f_plc)
+            fr.pack(fill="x", padx=(25, 5), pady=1)
+            tk.Label(fr, text=t(label_key)).pack(side="left")
+            var = tk.StringVar(value=str(self.app.params.get(key, default)))
+
+            def commit(_ev=None):
+                import math
+                try:
+                    v = abs(float(str(var.get()).replace(",", ".")))
+                    # A near-zero move is one the PLC drops or refuses
+                    # (project_cont_zero_length_cmd2) — keep the old value.
+                    if not math.isfinite(v) or v < 0.1:
+                        raise ValueError
+                except ValueError:
+                    var.set(str(self.app.params.get(key, default)))
+                    return
+                self.app.on_param_change(key, v, "none")
+                var.set(str(v))
+
+            e = ttk.Entry(fr, textvariable=var, width=10)
+            e.pack(side="right")
+            e.bind("<Return>", commit)
+            e.bind("<FocusOut>", commit)
+            e.bind("<Button-1>", lambda event: event.widget.focus_force())
+            self.helper.bind_tooltip(e, t("tip_plc_chain_retract"))
+            chain_widgets.append(e)
+
+        _add_chain_entry("lbl_plc_chain_rx", "plc_chain_retract_x", DEFAULT_RETRACT_X)
+        _add_chain_entry("lbl_plc_chain_rz", "plc_chain_retract_z", DEFAULT_RETRACT_Z)
+
         # Continuous motion (letter_spinningcam_velocity_path.md): cutting lines
         # become CMD=2 so the experimental PLC can blend them. Opt-in and labelled
         # EXPERIMENTAL PLC ONLY — a production PLC skips CMD=2. Off = file as before.
@@ -675,6 +722,9 @@ class MachineTab(ScrollableTabBase):
             # Auto-tune is only selectable when PLC mode is on.
             cb_auto.config(state="normal" if plc_on else "disabled")
             cb_marks.config(state="normal" if plc_on else "disabled")
+            cb_chain.config(state="normal" if plc_on else "disabled")
+            for _w in chain_widgets:
+                _w.config(state="normal" if (plc_on and var_chain.get()) else "disabled")
             e_target.config(state="normal" if auto_on else "disabled")
             # When auto-tune drives the tolerance, the manual fields are read-only.
             man_state = "normal" if (plc_on and not auto_on) else "disabled"

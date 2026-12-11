@@ -17,6 +17,20 @@ characters (▸ ▦ ☑ are fine) — Tk 8.6 mishandles emoji such as 📍.
 """
 
 CHANGELOG = {
+    "1.044": [
+        ("New: a long program can be split over several recipe slots",
+         "Off by default. The PLC runs the slots one after another on the same part, "
+         "with the spindle turning. Splits are only between passes or operations.",
+         "Machine ▸ PLC ▸ Split a long program over several recipe slots"),
+        ("You choose the first slot and how many slots to use",
+         "Point reduction uses all chosen slots, so more slots keep more detail. "
+         "Your choices are saved with the program.",
+         "Export SCL (with the split option on)"),
+        ("At a split the roller moves away from the part first",
+         "A rapid move (10 mm X / 10 mm Z by default), only when the roller is still "
+         "at the end of a pass. Never below 0.",
+         "Machine ▸ PLC ▸ Retract at split X / Z"),
+    ],
     "1.043": [
         ("Cut, Bend and Point can use the numbers the HMI shows",
          "Choose \"Machine zero (HMI)\" in \"Measured from\". Jog to the spot, read "

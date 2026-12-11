@@ -354,6 +354,15 @@ class ExportManager:
                                 f"Give that operation a feed, or turn off "
                                 f"'Continuous-motion export' in the Machine tab.")
                 }
+            if error_msg.startswith("RESERVED_CMD:"):
+                # M96/M97/M98 are the PLC's recipe-chain markers; one written by
+                # hand anywhere is a format error on the PLC side.
+                return False, {
+                    'param_range_error': True,
+                    'message': (f"{error_msg.split(':', 1)[1]}: the PLC reserves 96, 97 "
+                                f"and 98 for recipe chaining. Change the custom "
+                                f"command in the Machine tab.")
+                }
             if error_msg.startswith("MARKER_RANGE:"):
                 # An op or pass number above 255 cannot be sent in the PLC's Param
                 # byte. Wrapping it would put a confidently wrong number on the
@@ -484,6 +493,73 @@ class ExportManager:
         status = "ok" if cl_star >= floor_clearance - eps else "clearance_limited"
         return {"status": status, "tolerance": hi, "lines": n_star,
                 "min_clearance": cl_star, "floor": floor_clearance}
+
+    @staticmethod
+    def auto_fit_chain_tolerance(path_gen, params, slots, cap, floor_clearance,
+                                 tol_min=0.001, tol_max=8.0, iters=18,
+                                 emit_pass_markers=False):
+        """``auto_fit_plc_tolerance`` for a recipe chain (recipe_chain.py).
+
+        The budget is ``slots`` slots of ``cap`` lines each, split only where an
+        operation or a pass begins — so it is not ``slots * cap`` lines: a pass
+        that does not fit the rest of a slot starts the next one. The question
+        each probe asks is therefore "how many slots does the program need at
+        this tolerance", and the answer is the SMALLEST tolerance that needs no
+        more than ``slots`` (user decision 2026-12-10: the user picks the slot
+        count, the point reduction follows it; with slots to spare the program
+        keeps full resolution).
+
+        No "exactly filled" early exit like the single-slot search: needing
+        exactly ``slots`` slots does not mean a finer tolerance would not.
+
+        Returns the same keys as ``auto_fit_plc_tolerance`` plus ``stages``
+        (slots needed at the result, None when even tol_max cannot fit), and
+        ``gcode`` (the recipe G-code at that tolerance, so the caller does not
+        emit it again).
+        """
+        from recipe_to_scl import GCodeToSCLConverter
+        from recipe_chain import ChainProgram
+        base = dict(params)
+        base["plc_mode"] = True
+        eps = 1e-6
+        big = 10 ** 6
+
+        def _eval(tol, with_clearance=False):
+            p = dict(base)
+            p["plc_tolerance"] = tol
+            p["plc_exit_tolerance"] = tol
+            gcode = path_gen.generate_gcode(params=p, for_recipe=True)
+            conv = GCodeToSCLConverter(emit_pass_markers=emit_pass_markers)
+            conv.parse_gcode(gcode)
+            need = ChainProgram(conv.lines, conv.boundaries,
+                                emit_pass_markers).stages_needed(cap)
+            cl = (path_gen.measure_min_clearance(
+                getattr(path_gen, "last_plc_paths", None) or [], p)
+                if with_clearance else None)
+            return (need if need is not None else big), len(conv.lines), cl, gcode
+
+        need, n, cl, g = _eval(tol_min, with_clearance=True)
+        if need <= slots:
+            return {"status": "no_reduction_needed", "tolerance": tol_min, "lines": n,
+                    "stages": need, "min_clearance": cl, "floor": floor_clearance,
+                    "gcode": g}
+        need, n, cl, g = _eval(tol_max, with_clearance=True)
+        if need > slots:
+            return {"status": "infeasible_budget", "tolerance": tol_max, "lines": n,
+                    "stages": None if need >= big else need,
+                    "min_clearance": cl, "floor": floor_clearance, "gcode": g}
+
+        lo, hi = tol_min, tol_max      # need(lo) > slots, need(hi) <= slots
+        for _ in range(iters):
+            mid = 0.5 * (lo + hi)
+            if _eval(mid)[0] <= slots:
+                hi = mid
+            else:
+                lo = mid
+        need, n, cl, g = _eval(hi, with_clearance=True)
+        status = "ok" if cl >= floor_clearance - eps else "clearance_limited"
+        return {"status": status, "tolerance": hi, "lines": n, "stages": need,
+                "min_clearance": cl, "floor": floor_clearance, "gcode": g}
 
 
 class SpinningCamPDF(FPDF):

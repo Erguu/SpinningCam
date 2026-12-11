@@ -20,6 +20,10 @@ MACHINE_PROFILE_KEYS = [
     "cylinder_x_pos", "cylinder_z_base",
     "plc_mode", "plc_tolerance", "plc_exit_tolerance",
     "plc_auto_tune", "plc_target_lines", "plc_pass_markers",
+    # Recipe chain — whether the PLC on the other end chains slots, and the
+    # retract it gets at each hand-over. The slot/split CHOICES are per program
+    # ("plc_chain_export", deliberately NOT listed here).
+    "plc_chain", "plc_chain_retract_x", "plc_chain_retract_z",
     # Continuous motion (CMD=2) — describes the PLC build on the other end.
     "plc_continuous", "plc_scan_time_s", "plc_corner_tol_mm",
     "plc_feed_min", "plc_reversal_deg", "plc_stop_slowdown",

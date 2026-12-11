@@ -5,6 +5,41 @@ Sorun çıkarsa buraya bak — hangi satır değişti, neden, ne bekleniyor.
 
 ---
 
+## 2026-12-11 — v1.044: reçete zinciri sürümü (`version.py` 1.043 → 1.044, `changelog.py` 1.044 girdisi; commit YOK)
+
+## 2026-12-11 — Reçete zinciri: PLC uyarıları (bölme geri çekilmesi)
+
+- Bölme geri çekilmesi artık **G0 (CMD=0, F=0)**: exact stop, makinenin hızlı hareket hızı; 2400 mm/dk'yı geçmez
+  (eskiden CMD=1 F=3000 idi).
+- Ek geri çekilme **sadece takım pasın ucundayken** eklenir: son hareket G0 ise (zaten açıkta) ya da son hareketten
+  sonra takım değişimi varsa (takım değişim noktasında) eklenmez. Maliyet modeli bunu bölme başına sayar (`Split.retract`).
+- Geri çekilme noktası 0'ın altına inmez (X ve Z `max(0, …)`).
+- Gerçek saha programlarında (180926/280926) bölme noktalarının çoğu G1 ile biter (tek paslı op'lar) → orada eklenir;
+  kendi G0 retract'ı olan paslarda eklenmez.
+- Testler: `_test_recipe_chain.py` "split retract" bölümü yeniden yazıldı.
+- **TotalOps (3. uyarı) YAPILMADI** — eski bilinçli sapmayla çelişiyor (Op 5/4), kullanıcıya soruldu.
+
+## 2026-12-10 — Reçete zinciri (CMD=96/97/98): uzun program birden çok slota — branch `feature/recipe-chain`
+
+**İstek:** PLC mektupları `letter_spinningcam_recipe_chain.md` + `_2.md`; cevap `reply_spinningcam_recipe_chain.md`.
+Slot artık 800 satır (8 × 100, PLC iş belleği %97); büyük ürünler sığmıyor.
+
+- Makine ▸ PLC: "Uzun programı birden çok reçete slotuna böl" (VARSAYILAN KAPALI) + bölmede geri çekilme X/Z (10/10 mm).
+- SCL aktarımı açıkken yeni pencere: ürün adı, ilk slot, slot sayısı, slot başına satır, bölme başına açılır liste.
+  Seçimler programda saklanır (`plc_chain_export`).
+- Bölme SADECE op ya da ileri pas başında. Nokta azaltma slot sayısına uyar (`auto_fit_chain_tolerance`).
+- Her bölmede ek geri çekilme (CMD=1), pasın kendi geri çekilmesine HER ZAMAN eklenir. Z yönü makinenin
+  `retract_z` işaretinden (ID111'de −Z; ilk taslak +Z varsaymıştı, gerçek fixture'da yakalandı).
+- Sonraki slotlar: STAGE → giriş bloğu (takım, mil, BackSupport) → ENTRY → [CMD=50 tekrarı].
+- Reçete DB düzeni penceresinin UYARI referansı 10 × 100 → **8 × 100** (PLC 2. mektup). Kayıtlı düzen değişmedi.
+- Özel komut M96/M97/M98 artık reddedilir (PLC bunları zincir işareti olarak okuyor).
+
+**Kapalıyken:** `parse_gcode` yalnızca `boundaries` listesini doldurur (çıktıya girmez); reçete aynı.
+**Doğrulama:** `_test_recipe_chain.py` (59), `_test_recipe_chain_gui.py`; ilgili 15 test dosyası + golden programlar geçti.
+Gerçek fixture'larda: tek slotta eski auto-tune ile aynı tolerans (v1: 0.0395 / 0.0396); kalin2 100'lük slotta 3 slot 0.077 mm, 5 slot 0.0033 mm.
+**Makinede DENENMEDİ** — PLC tarafı da henüz uygulanmadı (mektup: "DESIGNED, not yet implemented").
+**Geri alma:** `plc_chain` kapalı = eski aktarım. Kod: `recipe_chain.py`, `recipe_chain_dialog.py`, `_export_scl_chain` dalı.
+
 ## 2026-11-05 — v1.043: Makine sıfırı referansı (Kesme / Kıvırma / Nokta HMI sayılarıyla) + Spline Kavisi
 
 v1.043 ayrıca 2026-11-02'de yazılan **Spline Kavisi**ni (`spline_bow`, `spline_bow_bias`) ve program
